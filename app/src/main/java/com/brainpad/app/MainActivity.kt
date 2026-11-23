@@ -12,7 +12,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.brainpad.app.ui.screens.NotesScreenContainer
+import com.brainpad.app.navigation.BrainPadApp
 import com.brainpad.app.ui.theme.BrainPadTheme
 import com.brainpad.app.viewmodel.NotesView
 
@@ -40,14 +40,12 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            BrainPadTheme {
-                NotesScreenContainer(
-                    viewModel = viewModel,
-                    deepLinkNoteId = pendingDeepLinkNoteId,
-                    onDeepLinkConsumed = { pendingDeepLinkNoteId = null },
-                    onShareNote = { noteId -> shareNote(noteId) }
-                )
-            }
+            BrainPadApp(
+                viewModel = viewModel,
+                deepLinkNoteId = pendingDeepLinkNoteId,
+                onDeepLinkConsumed = { pendingDeepLinkNoteId = null },
+                onShareNote = { noteId -> shareNote(noteId) }
+            )
         }
     }
 

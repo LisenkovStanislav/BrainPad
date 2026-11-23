@@ -44,8 +44,10 @@ fun NoteEditScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets.statusBars.only(WindowInsetsSides.Top),
                 title = {
                     Text(
                         if (initialTitle.isEmpty() && initialContent.isEmpty())

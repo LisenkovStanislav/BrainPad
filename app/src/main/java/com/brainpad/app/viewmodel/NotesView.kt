@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
+import com.brainpad.app.model.AppColorPalette
+import com.brainpad.app.model.AppThemeMode
 
 class NotesView(
     private val savedStateHandle: SavedStateHandle
@@ -23,6 +25,8 @@ class NotesView(
         private const val KEY_ACTIVE_NOTE_ID = "active_note_id"
         private const val KEY_ERROR_NOTE_ID = "error_note_id"
         private const val KEY_SORT_ASC = "sort_asc"
+        private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_COLOR_PALETTE = "color_palette"
     }
 
     private var rawNotes = listOf(
@@ -34,7 +38,8 @@ class NotesView(
                     "(touchscreen-based mobile devices originally; later for other devices, " +
                     "such as TVs), based on a modified version of the Linux kernel and other " +
                     "open-source software.",
-            timestamp = 1710000000000L
+            timestamp = 1710000000000L,
+            isFavorite = true
         ),
         Note(
             id = "672f8d2b-3651-4e7a-b8c2-34dfb9aad232",
@@ -43,6 +48,8 @@ class NotesView(
             timestamp = 1710086400000L
         )
     )
+
+//    private var rawNotes = listOf<Note>()
 
     private val _uiState = MutableStateFlow(NotesUiState(result = NotesResult.Loading))
 
@@ -58,6 +65,14 @@ class NotesView(
             _uiState.update { it.copy(result = NotesResult.Loading) }
             delay(500.milliseconds)
 
+            val savedThemeName = savedStateHandle.get<String>(KEY_THEME_MODE)
+            val restoredTheme = savedThemeName?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() }
+                ?: AppThemeMode.SYSTEM
+
+            val savedPaletteName = savedStateHandle.get<String>(KEY_COLOR_PALETTE)
+            val restoredPalette = savedPaletteName?.let { runCatching { AppColorPalette.valueOf(it) }.getOrNull() }
+                ?: AppColorPalette.DYNAMIC
+
             val restoredNoteId = savedStateHandle.get<String>(KEY_ACTIVE_NOTE_ID)
             val restoredErrorId = savedStateHandle.get<String>(KEY_ERROR_NOTE_ID)
             val isAsc = savedStateHandle.get<Boolean>(KEY_SORT_ASC) ?: false
@@ -68,6 +83,8 @@ class NotesView(
                 current.copy(
                     isAscendingSort = isAsc,
                     activeNote = restoredNote,
+                    themeMode = restoredTheme,
+                    colorPalette = restoredPalette,
                     result = when {
                         restoredErrorId != null -> NotesResult.Error(restoredErrorId)
                         rawNotes.isEmpty() -> NotesResult.Empty
@@ -87,6 +104,9 @@ class NotesView(
             is NotesAction.ToggleSort -> toggleSort()
             is NotesAction.ClearError -> clearNotFoundError()
             is NotesAction.MessageShown -> clearUserMessage()
+            is NotesAction.ToggleFavorite -> toggleFavorite(action.noteId)
+            is NotesAction.ChangeThemeMode -> changeThemeMode(action.mode)
+            is NotesAction.ChangeColorPalette -> changeColorPalette(action.palette)
         }
     }
 
@@ -191,5 +211,30 @@ class NotesView(
     private fun sortNotes(notes: List<Note>, ascending: Boolean): List<Note> {
         return if (ascending) notes.sortedBy { it.timestamp }
         else notes.sortedByDescending { it.timestamp }
+    }
+
+    private fun toggleFavorite(id: String) {
+        rawNotes = rawNotes.map { note ->
+            if (note.id == id) note.copy(isFavorite = !note.isFavorite) else note
+        }
+        val toggledNote = getNoteById(id)
+        _uiState.update { current ->
+            current.copy(
+                activeNote = if (current.activeNote?.id == id) toggledNote else current.activeNote,
+                result = if (rawNotes.isEmpty()) NotesResult.Empty
+                else NotesResult.Content(sortNotes(rawNotes, current.isAscendingSort)),
+                userMessage = if (toggledNote?.isFavorite == true) "Added to favorites" else "Removed from favorites"
+            )
+        }
+    }
+
+    private fun changeThemeMode(mode: AppThemeMode) {
+        savedStateHandle[KEY_THEME_MODE] = mode.name
+        _uiState.update { it.copy(themeMode = mode) }
+    }
+
+    private fun changeColorPalette(palette: AppColorPalette) {
+        savedStateHandle[KEY_COLOR_PALETTE] = palette.name
+        _uiState.update { it.copy(colorPalette = palette) }
     }
 }

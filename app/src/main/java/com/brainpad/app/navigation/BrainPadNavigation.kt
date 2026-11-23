@@ -1,0 +1,451 @@
+package com.brainpad.app.navigation
+
+import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.*
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
+import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
+import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
+import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import com.brainpad.app.R
+import com.brainpad.app.model.*
+import com.brainpad.app.ui.screens.NoteDetailScreen
+import com.brainpad.app.ui.screens.NoteEditScreen
+import com.brainpad.app.ui.screens.NotesListScreen
+import com.brainpad.app.ui.screens.SettingsScreen
+import com.brainpad.app.ui.theme.*
+import com.brainpad.app.viewmodel.NotesView
+import java.util.UUID
+
+enum class AppSection(
+    @StringRes val labelRes: Int,
+    val icon: ImageVector
+) {
+    ALL_NOTES(R.string.nav_all_notes, Icons.Default.Description),
+    FAVORITES(R.string.nav_favorites, Icons.Default.Star),
+    SETTINGS(R.string.nav_settings, Icons.Default.Settings)
+}
+
+fun NavBackStack<NavKey>.selectNote(id: String) {
+    while (size > 1 && (last() is NoteDetailKey || last() is NoteEditKey)) {
+        removeLastOrNull()
+    }
+    add(NoteDetailKey(id))
+}
+
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+fun BrainPadApp(
+    viewModel: NotesView,
+    deepLinkNoteId: String? = null,
+    onDeepLinkConsumed: () -> Unit = {},
+    onShareNote: (String) -> Unit
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val backStack = rememberNavBackStack(NoteListKey)
+    var isForwardTransition by remember { mutableStateOf(true) }
+
+    val adaptiveInfo = currentWindowAdaptiveInfoV2()
+    val directive = calculatePaneScaffoldDirective(adaptiveInfo).copy(
+        horizontalPartitionSpacerSize = AppSizes.borderThin
+    )
+    val isWideScreen = directive.maxHorizontalPartitions > 1
+    val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>(
+        directive = directive,
+        backNavigationBehavior = BackNavigationBehavior.PopLatest
+    )
+
+    val currentSection = when {
+        backStack.any { it is SettingsKey } -> AppSection.SETTINGS
+        backStack.any { it is FavoritesListKey } -> AppSection.FAVORITES
+        else -> AppSection.ALL_NOTES
+    }
+
+    val onSelectSection: (AppSection) -> Unit = { target ->
+        val current = when {
+            backStack.any { it is SettingsKey } -> AppSection.SETTINGS
+            backStack.any { it is FavoritesListKey } -> AppSection.FAVORITES
+            else -> AppSection.ALL_NOTES
+        }
+        if (target != current) {
+            isForwardTransition = target.ordinal > current.ordinal
+            val openRightPane = if (isWideScreen) {
+                backStack.lastOrNull { it is NoteDetailKey || it is NoteEditKey }
+            } else {
+                null
+            }
+            while (backStack.size > 1) {
+                backStack.removeLastOrNull()
+            }
+            when (target) {
+                AppSection.ALL_NOTES -> Unit
+                AppSection.FAVORITES -> backStack.add(FavoritesListKey)
+                AppSection.SETTINGS -> backStack.add(SettingsKey)
+            }
+            if (openRightPane != null) {
+                backStack.add(openRightPane)
+            }
+        }
+    }
+
+    val topKey = backStack.lastOrNull()
+    val showBottomBar = isWideScreen || topKey is NoteListKey || topKey is FavoritesListKey || topKey is SettingsKey
+
+    LaunchedEffect(deepLinkNoteId) {
+        deepLinkNoteId?.let { targetId ->
+            isForwardTransition = true
+            while (backStack.size > 1) {
+                backStack.removeLastOrNull()
+            }
+            backStack.selectNote(targetId)
+            onDeepLinkConsumed()
+        }
+    }
+
+    LaunchedEffect(uiState.userMessage) {
+        uiState.userMessage?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.onAction(NotesAction.MessageShown)
+        }
+    }
+
+    val favoritesUiState = remember(uiState) {
+        val filteredResult = when (val res = uiState.result) {
+            is NotesResult.Content -> {
+                val favs = res.notes.filter { it.isFavorite }
+                if (favs.isEmpty()) NotesResult.Empty else NotesResult.Content(favs)
+            }
+            else -> res
+        }
+        uiState.copy(result = filteredResult)
+    }
+
+    BrainPadTheme(
+        themeMode = uiState.themeMode,
+        colorPalette = uiState.colorPalette
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.outlineVariant
+            ) {
+                NavDisplay(
+                    backStack = backStack,
+                    onBack = { backStack.removeLastOrNull() },
+                    sceneStrategies = listOf(listDetailStrategy),
+                    entryDecorators = listOf(
+                        rememberSaveableStateHolderNavEntryDecorator(),
+                        rememberViewModelStoreNavEntryDecorator()
+                    ),
+                    transitionSpec = {
+                        if (isForwardTransition) {
+                            slideInHorizontally { it } togetherWith slideOutHorizontally { -it }
+                        } else {
+                            slideInHorizontally { -it } togetherWith slideOutHorizontally { it }
+                        }
+                    },
+                    popTransitionSpec = {
+                        slideInHorizontally { -it } togetherWith slideOutHorizontally { it }
+                    },
+                    predictivePopTransitionSpec = {
+                        slideInHorizontally { -it } togetherWith slideOutHorizontally { it }
+                    },
+                    entryProvider = { key ->
+                        when (key) {
+                            is NoteListKey -> NavEntry(
+                                key = key,
+                                metadata = ListDetailSceneStrategy.listPane(
+                                    sceneKey = "notes_scene",
+                                    detailPlaceholder = { DetailPlaceholderView() }
+                                )
+                            ) {
+                                NotesListScreen(
+                                    state = uiState,
+                                    isFavoritesTab = false,
+                                    onAction = { action ->
+                                        when (action) {
+                                            is NotesAction.OpenNote -> {
+                                                isForwardTransition = true
+                                                backStack.selectNote(action.noteId)
+                                            }
+                                            else -> viewModel.onAction(action)
+                                        }
+                                    },
+                                    onCreateNoteClick = {
+                                        isForwardTransition = true
+                                        val newId = UUID.randomUUID().toString()
+                                        backStack.add(NoteEditKey(newId))
+                                    },
+                                    snackbarHostState = snackbarHostState
+                                )
+                            }
+
+                            is FavoritesListKey -> NavEntry(
+                                key = key,
+                                metadata = ListDetailSceneStrategy.listPane(
+                                    sceneKey = "notes_scene",
+                                    detailPlaceholder = { DetailPlaceholderView() }
+                                )
+                            ) {
+                                NotesListScreen(
+                                    state = favoritesUiState,
+                                    isFavoritesTab = true,
+                                    onAction = { action ->
+                                        when (action) {
+                                            is NotesAction.OpenNote -> {
+                                                isForwardTransition = true
+                                                backStack.selectNote(action.noteId)
+                                            }
+                                            else -> viewModel.onAction(action)
+                                        }
+                                    },
+                                    onCreateNoteClick = {
+                                        isForwardTransition = true
+                                        val newId = UUID.randomUUID().toString()
+                                        backStack.add(NoteEditKey(newId))
+                                    },
+                                    snackbarHostState = snackbarHostState
+                                )
+                            }
+
+                            is SettingsKey -> NavEntry(
+                                key = key,
+                                metadata = ListDetailSceneStrategy.listPane(
+                                    sceneKey = "notes_scene",
+                                    detailPlaceholder = { DetailPlaceholderView() }
+                                )
+                            ) {
+                                SettingsScreen(
+                                    themeMode = uiState.themeMode,
+                                    colorPalette = uiState.colorPalette,
+                                    onThemeModeChange = { mode ->
+                                        viewModel.onAction(NotesAction.ChangeThemeMode(mode))
+                                    },
+                                    onColorPaletteChange = { palette ->
+                                        viewModel.onAction(NotesAction.ChangeColorPalette(palette))
+                                    }
+                                )
+                            }
+
+                            is NoteDetailKey -> NavEntry(
+                                key = key,
+                                metadata = ListDetailSceneStrategy.detailPane(sceneKey = "notes_scene")
+                            ) {
+                                val currentNote = (uiState.result as? NotesResult.Content)
+                                    ?.notes?.find { it.id == key.noteId }
+                                    ?: viewModel.getNoteById(key.noteId)
+
+                                NoteDetailScreen(
+                                    noteId = key.noteId,
+                                    note = currentNote,
+                                    onBackClick = { backStack.removeLastOrNull() },
+                                    onEditClick = { id ->
+                                        isForwardTransition = true
+                                        backStack.add(NoteEditKey(id))
+                                    },
+                                    onShareClick = onShareNote,
+                                    onToggleFavoriteClick = { id ->
+                                        viewModel.onAction(NotesAction.ToggleFavorite(id))
+                                    }
+                                )
+                            }
+
+                            is NoteEditKey -> NavEntry(
+                                key = key,
+                                metadata = ListDetailSceneStrategy.detailPane(sceneKey = "notes_scene")
+                            ) {
+                                val existingNote = (uiState.result as? NotesResult.Content)
+                                    ?.notes?.find { it.id == key.noteId }
+                                    ?: viewModel.getNoteById(key.noteId)
+
+                                NoteEditScreen(
+                                    noteId = key.noteId,
+                                    initialTitle = existingNote?.title.orEmpty(),
+                                    initialContent = existingNote?.content.orEmpty(),
+                                    onBackClick = { backStack.removeLastOrNull() },
+                                    onSaveClick = { newTitle, newContent ->
+                                        viewModel.onAction(NotesAction.SaveNote(key.noteId, newTitle, newContent))
+                                        backStack.removeLastOrNull()
+                                        if (backStack.lastOrNull() !is NoteDetailKey) {
+                                            isForwardTransition = true
+                                            backStack.selectNote(key.noteId)
+                                        }
+                                    }
+                                )
+                            }
+
+                            else -> NavEntry(key = key) {}
+                        }
+                    }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showBottomBar,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(
+                    if (isWideScreen) Alignment.BottomStart else Alignment.BottomCenter
+                )
+            ) {
+                Box(
+                    modifier = if (isWideScreen) {
+                        Modifier.width(directive.defaultPanePreferredWidth)
+                    } else {
+                        Modifier.fillMaxWidth()
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
+                    FloatingBottomBar(
+                        currentSection = currentSection,
+                        onSelectSection = onSelectSection
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FloatingBottomBar(
+    currentSection: AppSection,
+    onSelectSection: (AppSection) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(horizontal = AppSpacing.screenPadding, vertical = AppSpacing.m)
+            .widthIn(max = AppSizes.floatingBarMaxWidth)
+            .fillMaxWidth()
+            .height(AppSizes.floatingBarHeight),
+        shape = AppShapes.pillButton,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = AppTokens.alphaFloatingBar),
+        border = BorderStroke(
+            width = AppSizes.borderThin,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = AppTokens.alphaFloatingBarBorder)
+        ),
+        shadowElevation = AppSizes.elevationLarge
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = AppSpacing.xs, vertical = AppSpacing.xs),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppSection.entries.forEach { section ->
+                val selected = currentSection == section
+                val contentColor = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(AppShapes.pillButton)
+                        .background(
+                            if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = AppTokens.alphaSelectedTab)
+                            } else {
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+                            }
+                        )
+                        .clickable(
+                            role = Role.Tab,
+                            onClick = { onSelectSection(section) }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = section.icon,
+                            contentDescription = stringResource(section.labelRes),
+                            tint = contentColor,
+                            modifier = Modifier.size(AppSizes.iconSmall)
+                        )
+                        Text(
+                            text = stringResource(section.labelRes),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = contentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailPlaceholderView() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.m)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Description,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AppTokens.alphaNotebookLine),
+                modifier = Modifier.size(AppSizes.errorIconCircleSize)
+            )
+            Text(
+                text = stringResource(R.string.detail_placeholder),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

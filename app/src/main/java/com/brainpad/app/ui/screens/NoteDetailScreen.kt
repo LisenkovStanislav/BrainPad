@@ -7,6 +7,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -28,13 +30,14 @@ fun NoteDetailScreen(
     note: Note?,
     onBackClick: () -> Unit,
     onEditClick: (String) -> Unit,
-    onShareClick: (String) -> Unit
+    onShareClick: (String) -> Unit,
+    onToggleFavoriteClick: (String) -> Unit = {}
 ) {
     Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End),
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),
         topBar = {
             TopAppBar(
-                windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End),
+                windowInsets = WindowInsets.statusBars.only(WindowInsetsSides.Top),
                 title = {
                     Text(
                         text = stringResource(R.string.detail_title),
@@ -51,6 +54,14 @@ fun NoteDetailScreen(
                 },
                 actions = {
                     if (note != null) {
+                        IconButton(onClick = { onToggleFavoriteClick(note.id) }) {
+                            Icon(
+                                imageVector = if (note.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                                contentDescription = stringResource(R.string.cd_toggle_favorite),
+                                tint = if (note.isFavorite) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                         IconButton(onClick = { onEditClick(note.id) }) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
