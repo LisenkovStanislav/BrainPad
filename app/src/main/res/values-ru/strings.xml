@@ -36,4 +36,33 @@
     <string name="error_invalid_path">Ошибка: неверное количество параметров пути</string>
     <string name="error_invalid_host">Ошибка: ссылка повреждена (неправильный хост)</string>
     <string name="error_empty_id">Ошибка: ссылка повреждена (ID не указан)</string>
+
+    <!-- Detail, Edit & Adaptive Placeholder -->
+    <string name="detail_title">Просмотр заметки</string>
+    <string name="detail_placeholder">Выберите заметку для просмотра</string>
+    <string name="cd_edit_note">Редактировать заметку</string>
+    <string name="cd_save_note">Сохранить заметку</string>
+    <string name="discard_changes_title">Выйти без сохранения?</string>
+    <string name="discard_changes_message">У вас есть несохранённые изменения. Вы уверены, что хотите выйти?</string>
+    <string name="discard_confirm">Выйти</string>
+    <string name="discard_cancel">Остаться</string>
+    <string name="note_saved_message">Заметка сохранена</string>
+
+    <!-- Bottom Navigation & Favorites -->
+    <string name="nav_all_notes">Заметки</string>
+    <string name="nav_favorites">Избранное</string>
+    <string name="nav_settings">Настройки</string>
+    <string name="no_favorites_title">Нет избранных заметок</string>
+    <string name="no_favorites_subtitle">Нажмите на звёздочку внутри любой заметки, чтобы добавить её сюда</string>
+    <string name="cd_toggle_favorite">В избранное</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_theme_section">Тема оформления</string>
+    <string name="theme_system">Системная</string>
+    <string name="theme_light">Светлая</string>
+    <string name="theme_dark">Тёмная</string>
+    <string name="settings_palette_section">Цветовая схема</string>
+    <string name="palette_dynamic">Динамическая</string>
+    <string name="palette_default">Стандартная</string>
+    <string name="palette_monochrome">Чёрно-белая</string>
 </resources>

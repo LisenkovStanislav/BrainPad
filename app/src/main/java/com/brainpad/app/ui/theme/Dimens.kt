@@ -3,9 +3,6 @@ package com.brainpad.app.ui.theme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 
-/**
- * Централизованные дизайн-токены отступов (Spacing)
- */
 object AppSpacing {
     val xs = 4.dp
     val s = 6.dp
@@ -16,27 +13,26 @@ object AppSpacing {
     val screenPadding = 16.dp
     val cardPadding = 20.dp
     val sectionSpacing = 24.dp
-    val emptyScreenHorizontal = 32.dp
+    val emptyScreenHorizontal = 24.dp
     val notebookTopPadding = 18.dp
+    val fabAboveFloatingBar = 76.dp
+    val snackbarAboveFloatingBar = 84.dp
+    val listBottomFloatingBarPadding = 92.dp
 }
 
-/**
- * Централизованные размеры элементов (Sizes)
- */
 object AppSizes {
     val borderThin = 1.dp
     val strokeMedium = 4.dp
-
-    // Кнопки и Touch Targets (минимум 48dp для доступности)
     val touchTargetMin = 48.dp
+    val topBarHeight = 52.dp
+    val compactHeightThreshold = 340.dp
     val fabPrimarySize = 56.dp
     val fabSmallSize = 44.dp
     val iconSmall = 18.dp
     val iconMedium = 20.dp
     val iconLarge = 26.dp
-
-    // Пустой экран (иллюстрация блокнота)
     val illustrationBox = 130.dp
+    val illustrationBoxCompact = 88.dp
     val illustrationBgWidth = 140.dp
     val illustrationBgHeight = 132.dp
     val notebookWidth = 80.dp
@@ -48,23 +44,19 @@ object AppSizes {
     val audioBadgeOffsetX = (-4).dp
     val audioBadgeOffsetY = (-8).dp
     val elevationSmall = 2.dp
-
-    // Экран загрузки (Loading & Skeletons)
+    val elevationLarge = 8.dp
     val loadingDialogWidth = 208.dp
     val loadingDialogHeight = 136.dp
     val progressIndicatorSize = 40.dp
     val skeletonTitleHeight = 16.dp
     val skeletonBadgeHeight = 18.dp
     val skeletonLineHeight = 10.dp
-
-    // Экран ошибки и редактирования
     val errorIconCircleSize = 52.dp
     val editorMinHeight = 250.dp
+    val floatingBarHeight = 56.dp
+    val floatingBarMaxWidth = 300.dp
 }
 
-/**
- * Централизованные формы и скругления (Shapes)
- */
 object AppShapes {
     val lineSmall = RoundedCornerShape(2.dp)
     val lineMedium = RoundedCornerShape(3.dp)
@@ -81,14 +73,15 @@ object AppShapes {
     val pillButton = RoundedCornerShape(100.dp)
 }
 
-/**
- * Пропорции и прозрачности
- */
 object AppTokens {
     const val alphaSpine = 0.35f
     const val alphaNotebookLine = 0.45f
     const val alphaErrorText = 0.9f
-
+    const val alphaFloatingBar = 0.94f
+    const val alphaFloatingBarBorder = 0.35f
+    const val alphaSelectedTab = 0.65f
+    const val scaleCompactIllustration = 0.68f
+    const val scaleNormalIllustration = 1f
     const val fractionTitle = 0.6f
     const val fractionBadge = 0.35f
     const val fractionLineFull = 0.95f
