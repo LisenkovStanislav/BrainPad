@@ -65,4 +65,10 @@
     <string name="palette_dynamic">Dynamic (Material You)</string>
     <string name="palette_default">Default</string>
     <string name="palette_monochrome">Black &amp; White</string>
+
+    <!--  Search  -->
+    <string name="search_placeholder">Search notes…</string>
+    <string name="empty_search_title">No results found</string>
+    <string name="empty_search_subtitle">No notes match your search \"%1$s\"</string>
+    <string name="clear_search">Clear search</string>
 </resources>

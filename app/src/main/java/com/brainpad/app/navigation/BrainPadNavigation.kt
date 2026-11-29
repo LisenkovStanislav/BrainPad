@@ -23,6 +23,7 @@ import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,6 +78,20 @@ fun BrainPadApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val backStack = rememberNavBackStack(NoteListKey)
     var isForwardTransition by remember { mutableStateOf(true) }
+    var isSearchVisible by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.query) {
+        if (uiState.query.isNotEmpty()) {
+            isSearchVisible = true
+        }
+    }
+
+    val onToggleSearch = {
+        if (isSearchVisible && uiState.query.isNotEmpty()) {
+            viewModel.onAction(NotesAction.SearchQueryChanged(""))
+        }
+        isSearchVisible = !isSearchVisible
+    }
 
     val adaptiveInfo = currentWindowAdaptiveInfoV2()
     val directive = calculatePaneScaffoldDirective(adaptiveInfo).copy(
@@ -142,17 +157,6 @@ fun BrainPadApp(
         }
     }
 
-    val favoritesUiState = remember(uiState) {
-        val filteredResult = when (val res = uiState.result) {
-            is NotesResult.Content -> {
-                val favs = res.notes.filter { it.isFavorite }
-                if (favs.isEmpty()) NotesResult.Empty else NotesResult.Content(favs)
-            }
-            else -> res
-        }
-        uiState.copy(result = filteredResult)
-    }
-
     BrainPadTheme(
         themeMode = uiState.themeMode,
         colorPalette = uiState.colorPalette
@@ -200,6 +204,8 @@ fun BrainPadApp(
                                 NotesListScreen(
                                     state = uiState,
                                     isFavoritesTab = false,
+                                    isSearchVisible = isSearchVisible,
+                                    onToggleSearch = onToggleSearch,
                                     onAction = { action ->
                                         when (action) {
                                             is NotesAction.OpenNote -> {
@@ -225,9 +231,28 @@ fun BrainPadApp(
                                     detailPlaceholder = { DetailPlaceholderView() }
                                 )
                             ) {
+                                val filteredResult = when (val res = uiState.result) {
+                                    is NotesResult.Content -> {
+                                        val favs = res.notes.filter { it.isFavorite }
+                                        if (favs.isEmpty()) {
+                                            if (uiState.query.isNotBlank()) {
+                                                NotesResult.EmptySearch(uiState.query)
+                                            } else {
+                                                NotesResult.Empty
+                                            }
+                                        } else {
+                                            NotesResult.Content(favs)
+                                        }
+                                    }
+                                    else -> res
+                                }
+                                val favoritesUiState = uiState.copy(result = filteredResult)
+
                                 NotesListScreen(
                                     state = favoritesUiState,
                                     isFavoritesTab = true,
+                                    isSearchVisible = isSearchVisible,
+                                    onToggleSearch = onToggleSearch,
                                     onAction = { action ->
                                         when (action) {
                                             is NotesAction.OpenNote -> {

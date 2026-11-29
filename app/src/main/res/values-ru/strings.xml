@@ -65,4 +65,10 @@
     <string name="palette_dynamic">Динамическая</string>
     <string name="palette_default">Стандартная</string>
     <string name="palette_monochrome">Чёрно-белая</string>
+
+    <!--  Search  -->
+    <string name="search_placeholder">Поиск по заметкам…</string>
+    <string name="empty_search_title">Ничего не найдено</string>
+    <string name="empty_search_subtitle">По запросу «%1$s» заметок не найдено</string>
+    <string name="clear_search">Сбросить поиск</string>
 </resources>
