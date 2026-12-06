@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +42,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.brainpad.app.R
+import com.brainpad.app.data.network.ConnectivityObserver
 import com.brainpad.app.model.*
 import com.brainpad.app.ui.screens.NoteDetailScreen
 import com.brainpad.app.ui.screens.NoteEditScreen
@@ -75,6 +77,15 @@ fun BrainPadApp(
     onShareNote: (String) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val connectivityObserver = remember(context) { ConnectivityObserver(context) }
+    val isOnline by connectivityObserver.observe().collectAsStateWithLifecycle(
+        initialValue = connectivityObserver.isCurrentlyOnline()
+    )
+
+    SideEffect {
+        viewModel.setOnlineStatus(isOnline)
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val backStack = rememberNavBackStack(NoteListKey)
     var isForwardTransition by remember { mutableStateOf(true) }
@@ -219,8 +230,7 @@ fun BrainPadApp(
                                         isForwardTransition = true
                                         val newId = UUID.randomUUID().toString()
                                         backStack.add(NoteEditKey(newId))
-                                    },
-                                    snackbarHostState = snackbarHostState
+                                    }
                                 )
                             }
 
@@ -266,8 +276,7 @@ fun BrainPadApp(
                                         isForwardTransition = true
                                         val newId = UUID.randomUUID().toString()
                                         backStack.add(NoteEditKey(newId))
-                                    },
-                                    snackbarHostState = snackbarHostState
+                                    }
                                 )
                             }
 
@@ -306,7 +315,12 @@ fun BrainPadApp(
                                         isForwardTransition = true
                                         backStack.add(NoteEditKey(id))
                                     },
-                                    onShareClick = onShareNote,
+                                    onShareClick = { id ->
+                                        viewModel.exportNoteForSharing(
+                                            noteId = id,
+                                            onExportSuccess = onShareNote
+                                        )
+                                    },
                                     onToggleFavoriteClick = { id ->
                                         viewModel.onAction(NotesAction.ToggleFavorite(id))
                                     }
@@ -341,6 +355,31 @@ fun BrainPadApp(
                         }
                     }
                 )
+            }
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = AppSpacing.snackbarAboveFloatingBar)
+            ) { data ->
+                Surface(
+                    shape = AppShapes.pillButton,
+                    color = androidx.compose.ui.graphics.Color(0xFF2B2B2E),
+                    contentColor = androidx.compose.ui.graphics.Color.White,
+                    shadowElevation = AppSizes.strokeMedium
+                ) {
+                    Text(
+                        text = data.visuals.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.padding(
+                            horizontal = AppSpacing.cardPadding,
+                            vertical = AppSpacing.l
+                        )
+                    )
+                }
             }
 
             AnimatedVisibility(

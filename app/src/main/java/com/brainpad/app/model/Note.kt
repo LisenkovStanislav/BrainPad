@@ -9,3 +9,8 @@ data class Note(
     val timestamp: Long = System.currentTimeMillis(),
     val isFavorite: Boolean = false
 )
+
+data class NotePage(
+    val items: List<Note>,
+    val nextCursor: String? = null
+)

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -16,16 +17,49 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.brainpad.app.R
+import com.brainpad.app.data.network.NetworkError
+import com.brainpad.app.data.network.userMessage
 import com.brainpad.app.ui.theme.*
 
 @Composable
 fun NoteNotFoundContent(
     noteId: String,
+    networkError: NetworkError? = null,
     onBackToAllNotesClick: () -> Unit,
+    onReauthorizeClick: () -> Unit = onBackToAllNotesClick,
     modifier: Modifier = Modifier
 ) {
-    // Ограничиваем длину ID, чтобы не растягивал экран
     val safeNoteId = if (noteId.length > 32) noteId.take(32) + "…" else noteId
+
+    val titleText = when (networkError) {
+        NetworkError.Unauthorized -> "Требуется авторизация (401)"
+        is NetworkError.Conflict -> "Конфликт данных (409)"
+        is NetworkError.RateLimited -> "Лимит запросов (429)"
+        NetworkError.Unavailable -> "Сервер недоступен"
+        NetworkError.InvalidData -> "Ошибка формата данных"
+        else -> stringResource(R.string.note_not_found_title)
+    }
+
+    val subtitleText = if (networkError != null && networkError !is NetworkError.NotFound) {
+        networkError.userMessage()
+    } else {
+        stringResource(R.string.note_not_found_message, safeNoteId)
+    }
+
+    val buttonText = when (networkError) {
+        NetworkError.Unauthorized -> "Войти заново"
+        is NetworkError.Conflict -> "Перечитать данные"
+        is NetworkError.RateLimited,
+        NetworkError.Unavailable,
+        NetworkError.InvalidData -> "Повторить запрос"
+        else -> stringResource(R.string.back_to_all_notes)
+    }
+
+    val buttonAction = if (networkError is NetworkError.Unauthorized) {
+        onReauthorizeClick
+    } else {
+        onBackToAllNotesClick
+    }
 
     Column(
         modifier = modifier
@@ -128,27 +162,28 @@ fun NoteNotFoundContent(
         Spacer(modifier = Modifier.height(AppSpacing.sectionSpacing))
 
         Text(
-            text = stringResource(R.string.note_not_found_title),
+            text = titleText,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center
         )
 
         Spacer(modifier = Modifier.height(AppSpacing.xl))
 
         Text(
-            text = stringResource(R.string.note_not_found_message, safeNoteId),
+            text = subtitleText,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            maxLines = 3,
             overflow = TextOverflow.Ellipsis
         )
 
         Spacer(modifier = Modifier.height(AppSpacing.sectionSpacing))
 
         Button(
-            onClick = onBackToAllNotesClick,
+            onClick = buttonAction,
             modifier = Modifier.height(AppSizes.touchTargetMin),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -157,13 +192,17 @@ fun NoteNotFoundContent(
             shape = AppShapes.pillButton
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                imageVector = if (networkError != null && networkError !is NetworkError.NotFound) {
+                    Icons.Default.Refresh
+                } else {
+                    Icons.AutoMirrored.Filled.ArrowBack
+                },
                 contentDescription = null,
                 modifier = Modifier.size(AppSizes.iconSmall)
             )
             Spacer(modifier = Modifier.width(AppSpacing.m))
             Text(
-                text = stringResource(R.string.back_to_all_notes),
+                text = buttonText,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold
             )

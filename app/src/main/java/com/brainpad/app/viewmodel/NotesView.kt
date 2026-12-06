@@ -3,7 +3,11 @@ package com.brainpad.app.viewmodel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.brainpad.app.data.NotesRepository
+import com.brainpad.app.data.NetworkNoteRepository
+import com.brainpad.app.data.NoteRepository
+import com.brainpad.app.data.network.LoadResult
+import com.brainpad.app.data.network.NetworkError
+import com.brainpad.app.data.network.userMessage
 import com.brainpad.app.model.AppColorPalette
 import com.brainpad.app.model.AppThemeMode
 import com.brainpad.app.model.Note
@@ -11,27 +15,25 @@ import com.brainpad.app.model.NotesAction
 import com.brainpad.app.model.NotesResult
 import com.brainpad.app.model.NotesUiState
 import com.brainpad.app.model.SearchParams
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.IOException
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+import kotlinx.coroutines.cancelAndJoin
 
-@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+@OptIn(FlowPreview::class)
 class NotesView(
     private val savedStateHandle: SavedStateHandle
 ) : ViewModel() {
@@ -45,96 +47,160 @@ class NotesView(
         private const val KEY_SEARCH_QUERY = "search_query"
     }
 
-    private val repository = NotesRepository()
+    private val repository: NoteRepository = NetworkNoteRepository.createDefault()
+    private val timeSource: TimeSource = TimeSource.Monotonic
 
     val query: StateFlow<String> = savedStateHandle.getStateFlow(KEY_SEARCH_QUERY, "")
     private val isAscendingSort: StateFlow<Boolean> = savedStateHandle.getStateFlow(KEY_SORT_ASC, false)
-    private val errorNoteId: StateFlow<String?> = savedStateHandle.getStateFlow(KEY_ERROR_NOTE_ID, null)
-    private val themeModeName: StateFlow<String> = savedStateHandle.getStateFlow(KEY_THEME_MODE, AppThemeMode.SYSTEM.name)
-    private val colorPaletteName: StateFlow<String> = savedStateHandle.getStateFlow(KEY_COLOR_PALETTE, AppColorPalette.DYNAMIC.name)
+    private val retryTrigger = MutableStateFlow(0)
 
-    private val refreshTrigger = MutableStateFlow(0)
-    private val userMessage = MutableStateFlow<String?>(null)
-    private val activeNote = MutableStateFlow<Note?>(null)
+    private val _uiState = MutableStateFlow(
+        NotesUiState(
+            query = savedStateHandle.get<String>(KEY_SEARCH_QUERY).orEmpty(),
+            isAscendingSort = savedStateHandle.get<Boolean>(KEY_SORT_ASC) ?: false,
+            themeMode = savedStateHandle.get<String>(KEY_THEME_MODE)
+                ?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() }
+                ?: AppThemeMode.SYSTEM,
+            colorPalette = savedStateHandle.get<String>(KEY_COLOR_PALETTE)
+                ?.let { runCatching { AppColorPalette.valueOf(it) }.getOrNull() }
+                ?: AppColorPalette.DYNAMIC,
+            result = NotesResult.Loading
+        )
+    )
+    val uiState: StateFlow<NotesUiState> = _uiState.asStateFlow()
 
-    private val normalizedQuery: Flow<String> = query
-        .map { it.trim() }
-        .debounce(300.milliseconds)
-        .distinctUntilChanged()
+    private var searchJob: Job? = null
+    private var appendJob: Job? = null
+    private var retryNotBefore: TimeMark? = null
 
-    private val searchResultFlow: Flow<NotesResult> = combine(
-        normalizedQuery,
-        isAscendingSort,
-        refreshTrigger,
-        errorNoteId
-    ) { q, isAsc, _, errId ->
-        Pair(SearchParams(query = q, isAscending = isAsc), errId)
-    }.flatMapLatest { (params, errId) ->
-        flow {
-            if (errId != null) {
-                emit(NotesResult.Error(notFoundId = errId))
-                return@flow
-            }
-            emit(NotesResult.Loading)
-            val loadResult = repository.searchNotes(
-                query = params.query,
-                isAscending = params.isAscending
-            )
-            if (loadResult.favoritesFailed) {
-                userMessage.value = "Favorites sync warning"
-            }
-            val stateResult = when {
-                loadResult.totalNotesCount == 0 -> NotesResult.Empty
-                loadResult.matchedNotes.isEmpty() -> NotesResult.EmptySearch(params.query)
-                else -> NotesResult.Content(loadResult.matchedNotes)
-            }
-            emit(stateResult)
-        }.catch { error ->
-            if (error is IOException) {
-                emit(NotesResult.Error(notFoundId = params.query.ifBlank { "IO" }))
-            } else {
-                throw error
+    init {
+        startObservingSearch()
+        val restoredNoteId = savedStateHandle.get<String>(KEY_ACTIVE_NOTE_ID)
+        if (restoredNoteId != null) {
+            viewModelScope.launch {
+                when (val res = repository.getNoteById(restoredNoteId)) {
+                    is LoadResult.Success -> _uiState.update { it.copy(activeNote = res.value) }
+                    is LoadResult.Failure -> Unit
+                }
             }
         }
     }
 
-    val uiState: StateFlow<NotesUiState> = combine(
-        query,
-        searchResultFlow,
-        activeNote,
-        isAscendingSort,
-        userMessage
-    ) { rawQuery, result, active, isAsc, msg ->
-        NotesUiState(
-            query = rawQuery,
-            result = result,
-            activeNote = active,
-            isAscendingSort = isAsc,
-            userMessage = msg
-        )
-    }.combine(
-        combine(themeModeName, colorPaletteName) { themeStr, paletteStr ->
-            val theme = runCatching { AppThemeMode.valueOf(themeStr) }.getOrDefault(AppThemeMode.SYSTEM)
-            val palette = runCatching { AppColorPalette.valueOf(paletteStr) }.getOrDefault(AppColorPalette.DYNAMIC)
-            Pair(theme, palette)
-        }
-    ) { baseState, (theme, palette) ->
-        baseState.copy(
-            themeMode = theme,
-            colorPalette = palette
-        )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = NotesUiState(result = NotesResult.Loading)
-    )
-
-    init {
-        val restoredNoteId = savedStateHandle.get<String>(KEY_ACTIVE_NOTE_ID)
-        if (restoredNoteId != null) {
-            viewModelScope.launch {
-                activeNote.value = repository.getNoteById(restoredNoteId)
+    private fun startObservingSearch() {
+        if (searchJob?.isActive == true) return
+        searchJob = viewModelScope.launch {
+            combine(
+                query.map { it.trim() }.debounce(300.milliseconds).distinctUntilChanged(),
+                isAscendingSort,
+                retryTrigger
+            ) { text, isAsc, _ ->
+                SearchParams(query = text, isAscending = isAsc)
+            }.collectLatest { params ->
+                loadFirstPage(params)
             }
+        }
+    }
+
+    private suspend fun loadFirstPage(params: SearchParams) {
+        appendJob?.cancelAndJoin()
+        val deepLinkErrorId = savedStateHandle.get<String>(KEY_ERROR_NOTE_ID)
+        if (deepLinkErrorId != null) {
+            _uiState.update {
+                it.copy(
+                    result = NotesResult.Error(
+                        notFoundId = deepLinkErrorId,
+                        networkError = NetworkError.NotFound
+                    )
+                )
+            }
+            return
+        }
+
+        retryNotBefore = null
+        _uiState.update {
+            it.copy(
+                result = NotesResult.Loading,
+                nextCursor = null,
+                appendLoading = false,
+                appendError = null
+            )
+        }
+
+        when (val res = repository.search(params, cursor = null)) {
+            is LoadResult.Success -> {
+                val items = res.value.items
+                val next = res.value.nextCursor
+                val screenResult = when {
+                    items.isEmpty() && params.query.isBlank() -> NotesResult.Empty
+                    items.isEmpty() -> NotesResult.EmptySearch(params.query)
+                    else -> NotesResult.Content(items)
+                }
+                _uiState.update {
+                    it.copy(
+                        result = screenResult,
+                        nextCursor = next,
+                        appendError = null
+                    )
+                }
+            }
+            is LoadResult.Failure -> {
+                postponeRetry(res.error)
+                _uiState.update {
+                    it.copy(
+                        result = NotesResult.Error(
+                            notFoundId = params.query.ifBlank { "API" },
+                            networkError = res.error
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun onLoadMore() {
+        if (retryNotBefore?.hasNotPassedNow() == true) return
+        val current = _uiState.value
+        val cursor = current.nextCursor ?: return
+        if (current.result is NotesResult.Loading || appendJob?.isActive == true) return
+        val currentParams = SearchParams(query.value.trim(), isAscendingSort.value)
+
+        appendJob = viewModelScope.launch {
+            _uiState.update { it.copy(appendLoading = true, appendError = null) }
+            try {
+                appendPage(currentParams, cursor)
+            } finally {
+                _uiState.update { it.copy(appendLoading = false) }
+            }
+        }
+    }
+
+    private suspend fun appendPage(params: SearchParams, cursor: String) {
+        when (val res = repository.search(params, cursor)) {
+            is LoadResult.Success -> {
+                _uiState.update { current ->
+                    val existingItems = (current.result as? NotesResult.Content)?.notes.orEmpty()
+                    if (res.value.nextCursor == cursor) {
+                        current.copy(appendError = NetworkError.InvalidData)
+                    } else {
+                        val merged = (existingItems + res.value.items).distinctBy { it.id }
+                        current.copy(
+                            result = NotesResult.Content(merged),
+                            nextCursor = res.value.nextCursor,
+                            appendError = null
+                        )
+                    }
+                }
+            }
+            is LoadResult.Failure -> {
+                postponeRetry(res.error)
+                _uiState.update { it.copy(appendError = res.error) }
+            }
+        }
+    }
+
+    private fun postponeRetry(error: NetworkError) {
+        retryNotBefore = (error as? NetworkError.RateLimited)?.let {
+            timeSource.markNow() + (it.retryAfter ?: 3.seconds)
         }
     }
 
@@ -150,91 +216,166 @@ class NotesView(
             is NotesAction.ChangeThemeMode -> changeThemeMode(action.mode)
             is NotesAction.ChangeColorPalette -> changeColorPalette(action.palette)
             is NotesAction.SearchQueryChanged -> onSearchQueryChanged(action.query)
-            is NotesAction.RetrySearch -> triggerRefresh()
+            is NotesAction.LoadMore -> onLoadMore()
+            is NotesAction.RetrySearch -> onRetry()
+            is NotesAction.ReauthorizeAndRetry -> onReauthorizeAndRetry()
         }
+    }
+
+
+    fun setOnlineStatus(isOnline: Boolean) {
+        repository.setNetworkAvailable(isOnline)
     }
 
     private fun onSearchQueryChanged(newQuery: String) {
         savedStateHandle[KEY_SEARCH_QUERY] = newQuery
+        _uiState.update { it.copy(query = newQuery) }
     }
 
-    private fun triggerRefresh() {
+    private fun onRetry() {
+        if (_uiState.value.result is NotesResult.Loading) return
+        if (retryNotBefore?.hasNotPassedNow() == true) {
+            _uiState.update {
+                it.copy(userMessage = NetworkError.RateLimited(null).userMessage())
+            }
+            return
+        }
         savedStateHandle[KEY_ERROR_NOTE_ID] = null
-        refreshTrigger.update { it + 1 }
+        val currentQuery = query.value
+        if (currentQuery.lowercase() in setOf("401", "404", "409", "429", "500", "error", "timeout", "badjson")) {
+            onSearchQueryChanged("")
+        }
+        retryTrigger.update { it + 1 }
+    }
+
+    private fun onReauthorizeAndRetry() {
+        repository.refreshAuthToken()
+        savedStateHandle[KEY_ERROR_NOTE_ID] = null
+        if (query.value.equals("401", ignoreCase = true)) {
+            onSearchQueryChanged("")
+        }
+        _uiState.update { it.copy(userMessage = "Token refreshed") }
+        retryTrigger.update { it + 1 }
     }
 
     fun openNote(id: String) {
         viewModelScope.launch {
-            val note = repository.getNoteById(id)
-            if (note != null) {
-                savedStateHandle[KEY_ERROR_NOTE_ID] = null
-                savedStateHandle[KEY_ACTIVE_NOTE_ID] = note.id
-                activeNote.value = note
-            } else {
-                showNotFoundError(id)
+            when (val res = repository.getNoteById(id)) {
+                is LoadResult.Success -> {
+                    savedStateHandle[KEY_ERROR_NOTE_ID] = null
+                    savedStateHandle[KEY_ACTIVE_NOTE_ID] = res.value.id
+                    _uiState.update { it.copy(activeNote = res.value) }
+                }
+                is LoadResult.Failure -> showNotFoundError(id)
             }
         }
     }
 
     fun saveNote(id: String, title: String, content: String) {
         viewModelScope.launch {
-            val updated = repository.saveNote(id, title, content)
-            activeNote.value = updated
-            userMessage.value = "Note saved"
-            triggerRefresh()
+            when (val res = repository.saveNote(id, title, content)) {
+                is LoadResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            activeNote = res.value,
+                            userMessage = "Note saved"
+                        )
+                    }
+                    retryTrigger.update { it + 1 }
+                }
+                is LoadResult.Failure -> {
+                    _uiState.update {
+                        it.copy(userMessage = res.error.userMessage())
+                    }
+                }
+            }
         }
     }
 
     fun closeNote() {
         savedStateHandle[KEY_ACTIVE_NOTE_ID] = null
-        activeNote.value = null
+        _uiState.update { it.copy(activeNote = null) }
     }
 
     fun showNotFoundError(id: String) {
         savedStateHandle[KEY_ACTIVE_NOTE_ID] = null
         savedStateHandle[KEY_ERROR_NOTE_ID] = id
-        activeNote.value = null
+        _uiState.update {
+            it.copy(
+                activeNote = null,
+                result = NotesResult.Error(notFoundId = id, networkError = NetworkError.NotFound)
+            )
+        }
     }
 
     fun clearNotFoundError() {
-        savedStateHandle[KEY_ERROR_NOTE_ID] = null
-        if (query.value.equals("error", ignoreCase = true)) {
-            savedStateHandle[KEY_SEARCH_QUERY] = ""
-        }
-        triggerRefresh()
+        onRetry()
     }
 
     private fun toggleSort() {
         val newSortAsc = !isAscendingSort.value
         savedStateHandle[KEY_SORT_ASC] = newSortAsc
-        userMessage.value = if (newSortAsc) "Sorted: oldest first" else "Sorted: newest first"
+        _uiState.update {
+            it.copy(
+                isAscendingSort = newSortAsc,
+                userMessage = if (newSortAsc) "Sorted: oldest first" else "Sorted: newest first"
+            )
+        }
     }
 
     private fun clearUserMessage() {
-        userMessage.value = null
+        _uiState.update { it.copy(userMessage = null) }
     }
 
     fun getNoteById(id: String): Note? {
         return repository.getNoteByIdSync(id)
     }
 
+    fun exportNoteForSharing(noteId: String, onExportSuccess: (String) -> Unit) {
+        viewModelScope.launch {
+            when (val res = repository.exportNoteToServer(noteId)) {
+                is LoadResult.Success -> {
+                    _uiState.update {
+                        it.copy(userMessage = "Заметка выгружена на сервер (ссылка активна 7 дней)")
+                    }
+                    onExportSuccess(res.value.id)
+                }
+                is LoadResult.Failure -> {
+                    _uiState.update {
+                        it.copy(userMessage = res.error.userMessage())
+                    }
+                }
+            }
+        }
+    }
+
     private fun toggleFavorite(id: String) {
         viewModelScope.launch {
-            val isNowFav = repository.toggleFavorite(id)
-            val updated = repository.getNoteById(id)
-            if (activeNote.value?.id == id) {
-                activeNote.value = updated
+            when (val res = repository.toggleFavorite(id)) {
+                is LoadResult.Success -> {
+                    val updated = res.value
+                    _uiState.update { current ->
+                        current.copy(
+                            activeNote = if (current.activeNote?.id == id) updated else current.activeNote,
+                            userMessage = if (updated.isFavorite) "Added to favorites" else "Removed from favorites"
+                        )
+                    }
+                    retryTrigger.update { it + 1 }
+                }
+                is LoadResult.Failure -> {
+                    _uiState.update { it.copy(userMessage = res.error.userMessage()) }
+                }
             }
-            userMessage.value = if (isNowFav) "Added to favorites" else "Removed from favorites"
-            triggerRefresh()
         }
     }
 
     private fun changeThemeMode(mode: AppThemeMode) {
         savedStateHandle[KEY_THEME_MODE] = mode.name
+        _uiState.update { it.copy(themeMode = mode) }
     }
 
     private fun changeColorPalette(palette: AppColorPalette) {
         savedStateHandle[KEY_COLOR_PALETTE] = palette.name
+        _uiState.update { it.copy(colorPalette = palette) }
     }
 }

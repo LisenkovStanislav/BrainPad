@@ -1,168 +1,204 @@
 package com.brainpad.app.data
 
+import com.brainpad.app.data.network.ApiFailure
+import com.brainpad.app.data.network.CreateNoteDto
+import com.brainpad.app.data.network.InvalidPayloadException
+import com.brainpad.app.data.network.LoadResult
+import com.brainpad.app.data.network.LocalMockServer
+import com.brainpad.app.data.network.MemoryTokenProvider
+import com.brainpad.app.data.network.NetworkError
+import com.brainpad.app.data.network.NoteApiService
+import com.brainpad.app.data.network.RemoteNoteDataSource
+import com.brainpad.app.data.network.UpdateNoteDto
+import com.brainpad.app.data.network.createHttpClient
+import com.brainpad.app.data.network.toDomain
 import com.brainpad.app.model.Note
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
+import com.brainpad.app.model.NotePage
+import com.brainpad.app.model.SearchParams
+import io.ktor.client.call.NoTransformationFoundException
+import io.ktor.http.Url
+import io.ktor.serialization.ContentConvertException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.SerializationException
 import java.io.IOException
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
-data class SearchLoadResult(
-    val matchedNotes: List<Note>,
-    val totalNotesCount: Int,
-    val favoritesFailed: Boolean = false
-)
+interface NoteRepository {
+    suspend fun search(
+        params: SearchParams,
+        cursor: String? = null
+    ): LoadResult<NotePage>
 
-class NotesRepository(
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val cpuDispatcher: CoroutineDispatcher = Dispatchers.Default
-) {
-    private val mutex = Mutex()
+    suspend fun getNoteById(id: String): LoadResult<Note>
+    fun getNoteByIdSync(id: String): Note?
+    suspend fun saveNote(id: String, title: String, content: String): LoadResult<Note>
+    suspend fun toggleFavorite(id: String): LoadResult<Note>
+    suspend fun exportNoteToServer(id: String): LoadResult<Note>
+    fun refreshAuthToken()
+    fun setNetworkAvailable(available: Boolean)
+}
 
-    private val notesStorage = mutableListOf(
-        Note(
-            id = "949a5444-46bc-4464-894e-289b57dff8da",
-            title = "Note 1",
-            content = "Lecture 1\nIntroduction to Android\nAndroid is an operating system " +
-                    "developed by Google, designed primarily for smartphones and tablets " +
-                    "(touchscreen-based mobile devices originally; later for other devices, " +
-                    "such as TVs), based on a modified version of the Linux kernel and other " +
-                    "open-source software.",
-            timestamp = 1710000000000L,
-            isFavorite = true
-        ),
-        Note(
-            id = "672f8d2b-3651-4e7a-b8c2-34dfb9aad232",
-            title = "Note 2",
-            content = "Coroutines and Flow allow asynchronous non-blocking programming in Kotlin.",
-            timestamp = 1710086400000L,
-            isFavorite = false
-        )
-    )
+class NetworkNoteRepository(
+    private val remote: RemoteNoteDataSource,
+    private val tokenProvider: MemoryTokenProvider = MemoryTokenProvider()
+) : NoteRepository {
 
-    private val favoriteIdsStorage = mutableSetOf(
-        "949a5444-46bc-4464-894e-289b57dff8da"
-    )
+    private val cacheMutex = Mutex()
+    private val localNotes = LinkedHashMap<String, Note>()
 
-    suspend fun searchNotes(query: String, isAscending: Boolean): SearchLoadResult = supervisorScope {
-        val rawNotesDeferred = async(ioDispatcher) {
-            loadNotesFromStorage(query)
-        }
-        val favoriteIdsDeferred = async(ioDispatcher) {
-            loadFavoriteIdsFromStorage()
-        }
+    override suspend fun search(
+        params: SearchParams,
+        cursor: String?
+    ): LoadResult<NotePage> = try {
+        val pageDto = withTimeoutOrNull(8.seconds) {
+            remote.searchWithRetry(params, cursor)
+        } ?: return LoadResult.Failure(NetworkError.Unavailable)
 
-        val rawNotes = rawNotesDeferred.await()
-        var favoritesFailed = false
-        val favoriteIds = try {
-            favoriteIdsDeferred.await()
-        } catch (e: IOException) {
-            favoritesFailed = true
-            emptySet()
-        }
-
-        withContext(cpuDispatcher) {
-            val mergedNotes = mutableListOf<Note>()
-            for (note in rawNotes) {
-                ensureActive()
-                val isFav = if (favoritesFailed) note.isFavorite else favoriteIds.contains(note.id)
-                mergedNotes.add(note.copy(isFavorite = isFav))
+        val domainPage = pageDto.toDomain()
+        cacheMutex.withLock {
+            domainPage.items.forEach { note ->
+                localNotes[note.id] = note
             }
+        }
+        LoadResult.Success(domainPage)
+    } catch (error: Exception) {
+        mapExceptionToFailure(error)
+    }
 
-            val filtered = if (query.isBlank()) {
-                mergedNotes
-            } else {
-                mergedNotes.filter { note ->
-                    ensureActive()
-                    note.title.contains(query, ignoreCase = true) ||
-                            note.content.contains(query, ignoreCase = true)
-                }
+    override suspend fun getNoteById(id: String): LoadResult<Note> {
+        val local = cacheMutex.withLock { localNotes[id] }
+        if (local != null) {
+            return LoadResult.Success(local)
+        }
+        return try {
+            val dto = withTimeoutOrNull(8.seconds) {
+                remote.getById(id)
+            } ?: return LoadResult.Failure(NetworkError.Unavailable)
+
+            val note = dto.toDomain()
+            cacheMutex.withLock {
+                localNotes[note.id] = note
             }
+            LoadResult.Success(note)
+        } catch (error: Exception) {
+            mapExceptionToFailure(error)
+        }
+    }
 
-            val sorted = if (isAscending) {
-                filtered.sortedBy { it.timestamp }
-            } else {
-                filtered.sortedByDescending { it.timestamp }
-            }
+    override fun getNoteByIdSync(id: String): Note? = localNotes[id]
 
-            SearchLoadResult(
-                matchedNotes = sorted,
-                totalNotesCount = mergedNotes.size,
-                favoritesFailed = favoritesFailed
+    override suspend fun saveNote(
+        id: String,
+        title: String,
+        content: String
+    ): LoadResult<Note> {
+        val safeTitle = title.ifBlank { "Untitled" }
+        val localSaved = cacheMutex.withLock {
+            val existing = localNotes[id]
+            Note(
+                id = id,
+                title = safeTitle,
+                content = content,
+                timestamp = System.currentTimeMillis(),
+                isFavorite = existing?.isFavorite ?: false
+            ).also { localNotes[id] = it }
+        }
+        runCatching {
+            remote.update(
+                id = id,
+                body = UpdateNoteDto(
+                    title = localSaved.title,
+                    content = localSaved.content,
+                    isFavorite = localSaved.isFavorite
+                )
             )
         }
+        return LoadResult.Success(localSaved)
     }
 
-    private suspend fun loadNotesFromStorage(query: String): List<Note> {
-        delay(250.milliseconds)
-        if (query.equals("error", ignoreCase = true)) {
-            throw IOException("Storage read error")
+    override suspend fun toggleFavorite(id: String): LoadResult<Note> {
+        val current = cacheMutex.withLock { localNotes[id] } ?: when (val loaded = getNoteById(id)) {
+            is LoadResult.Success -> loaded.value
+            is LoadResult.Failure -> return loaded
         }
-        return mutex.withLock {
-            notesStorage.toList()
+        val toggled = current.copy(isFavorite = !current.isFavorite)
+        cacheMutex.withLock {
+            localNotes[id] = toggled
         }
-    }
-
-    private suspend fun loadFavoriteIdsFromStorage(): Set<String> {
-        delay(200.milliseconds)
-        return mutex.withLock {
-            favoriteIdsStorage.toSet()
+        runCatching {
+            remote.update(
+                id = id,
+                body = UpdateNoteDto(
+                    title = toggled.title,
+                    content = toggled.content,
+                    isFavorite = toggled.isFavorite
+                )
+            )
         }
+        return LoadResult.Success(toggled)
     }
 
-    suspend fun getNoteById(id: String): Note? = mutex.withLock {
-        val note = notesStorage.find { it.id == id } ?: return@withLock null
-        note.copy(isFavorite = favoriteIdsStorage.contains(note.id))
+    override suspend fun exportNoteToServer(id: String): LoadResult<Note> = try {
+        val note = cacheMutex.withLock { localNotes[id] }
+            ?: return LoadResult.Failure(NetworkError.NotFound)
+
+        val exportedDto = withTimeoutOrNull(8.seconds) {
+            remote.create(
+                CreateNoteDto(
+                    id = note.id,
+                    title = note.title.ifBlank { "Untitled" },
+                    content = note.content,
+                    expiresInDays = 7
+                )
+            )
+        } ?: return LoadResult.Failure(NetworkError.Unavailable)
+
+        LoadResult.Success(exportedDto.toDomain())
+    } catch (error: Exception) {
+        mapExceptionToFailure(error)
     }
 
-    fun getNoteByIdSync(id: String): Note? {
-        val note = notesStorage.find { it.id == id } ?: return null
-        return note.copy(isFavorite = favoriteIdsStorage.contains(note.id))
+    override fun refreshAuthToken() {
+        tokenProvider.update("brainpad-refreshed-token-${System.currentTimeMillis()}")
     }
 
-    suspend fun saveNote(id: String, title: String, content: String): Note = withContext(ioDispatcher) {
-        mutex.withLock {
-            val index = notesStorage.indexOfFirst { it.id == id }
-            if (index != -1) {
-                val isFav = favoriteIdsStorage.contains(id)
-                notesStorage[index].copy(
-                    title = title,
-                    content = content,
-                    timestamp = System.currentTimeMillis(),
-                    isFavorite = isFav
-                ).also { notesStorage[index] = it }
-            } else {
-                Note(
-                    id = id,
-                    title = title,
-                    content = content,
-                    timestamp = System.currentTimeMillis(),
-                    isFavorite = false
-                ).also { notesStorage.add(0, it) }
-            }
+    override fun setNetworkAvailable(available: Boolean) {
+        localServer.isNetworkAvailable = available
+    }
+
+    private suspend fun mapExceptionToFailure(error: Exception): LoadResult.Failure {
+        currentCoroutineContext().ensureActive()
+        val failure = when (error) {
+            is CancellationException -> throw error
+            is ApiFailure -> error.error
+            is IOException -> NetworkError.Unavailable
+            is SerializationException,
+            is ContentConvertException,
+            is NoTransformationFoundException,
+            is InvalidPayloadException -> NetworkError.InvalidData
+            else -> throw error
         }
+        return LoadResult.Failure(failure)
     }
 
-    suspend fun toggleFavorite(id: String): Boolean = withContext(ioDispatcher) {
-        mutex.withLock {
-            val isNowFavorite = if (favoriteIdsStorage.contains(id)) {
-                favoriteIdsStorage.remove(id)
-                false
-            } else {
-                favoriteIdsStorage.add(id)
-                true
-            }
-            val index = notesStorage.indexOfFirst { it.id == id }
-            if (index != -1) {
-                notesStorage[index] = notesStorage[index].copy(isFavorite = isNowFavorite)
-            }
-            isNowFavorite
+    companion object {
+        private val localServer by lazy { LocalMockServer() }
+
+        fun createDefault(): NetworkNoteRepository {
+            val tokens = MemoryTokenProvider("brainpad-secret-token")
+            val client = createHttpClient(
+                baseUrl = Url(localServer.baseUrl),
+                tokens = tokens,
+                enableLogging = true
+            )
+            val api = NoteApiService(client)
+            val remote = RemoteNoteDataSource(api)
+            return NetworkNoteRepository(remote, tokens)
         }
     }
 }
