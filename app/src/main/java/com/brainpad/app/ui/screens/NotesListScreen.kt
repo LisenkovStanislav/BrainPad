@@ -1,5 +1,6 @@
 package com.brainpad.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -9,12 +10,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MicNone
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -41,6 +44,8 @@ fun NotesListScreen(
     state: NotesUiState,
     onAction: (NotesAction) -> Unit,
     isFavoritesTab: Boolean = false,
+    isSearchVisible: Boolean = state.query.isNotEmpty(),
+    onToggleSearch: () -> Unit = {},
     onCreateNoteClick: () -> Unit = {},
     onRecordVoiceClick: () -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
@@ -50,34 +55,69 @@ fun NotesListScreen(
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),
         topBar = {
-            TopAppBar(
-                expandedHeight = AppSizes.topBarHeight,
-                windowInsets = WindowInsets.statusBars.only(WindowInsetsSides.Top),
-                title = {
-                    Text(
-                        text = if (isFavoritesTab) stringResource(R.string.nav_favorites)
-                        else stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleLarge
+            Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
+                TopAppBar(
+                    expandedHeight = AppSizes.topBarHeight,
+                    windowInsets = WindowInsets.statusBars.only(WindowInsetsSides.Top),
+                    title = {
+                        Text(
+                            text = if (isFavoritesTab) stringResource(R.string.nav_favorites)
+                            else stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                    },
+                    actions = {
+                        IconButton(onClick = onToggleSearch) {
+                            Icon(
+                                imageVector = if (isSearchVisible) Icons.Default.Close else Icons.Default.Search,
+                                contentDescription = stringResource(R.string.cd_search)
+                            )
+                        }
+                        IconButton(onClick = { onAction(NotesAction.ToggleSort) }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Sort,
+                                contentDescription = stringResource(R.string.cd_sort)
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
                     )
-                },
-                actions = {
-                    IconButton(onClick = { }) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = stringResource(R.string.cd_search)
-                        )
-                    }
-                    IconButton(onClick = { onAction(NotesAction.ToggleSort) }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Sort,
-                            contentDescription = stringResource(R.string.cd_sort)
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
                 )
-            )
+
+                AnimatedVisibility(visible = isSearchVisible) {
+                    OutlinedTextField(
+                        value = state.query,
+                        onValueChange = { onAction(NotesAction.SearchQueryChanged(it)) },
+                        placeholder = { Text(stringResource(R.string.search_placeholder)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null
+                            )
+                        },
+                        trailingIcon = {
+                            if (state.query.isNotEmpty()) {
+                                IconButton(onClick = { onAction(NotesAction.SearchQueryChanged("")) }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.clear_search)
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = AppShapes.pillButton,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = AppSpacing.screenPadding,
+                                end = AppSpacing.screenPadding,
+                                bottom = AppSpacing.m
+                            )
+                    )
+                }
+            }
         },
         floatingActionButton = {
             if (showFabs) {
@@ -126,6 +166,19 @@ fun NotesListScreen(
                         isFavoritesTab = isFavoritesTab,
                         onCreateNoteClick = onCreateNoteClick,
                         onRecordVoiceClick = onRecordVoiceClick,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(
+                                top = innerPadding.calculateTopPadding(),
+                                bottom = innerPadding.calculateBottomPadding() + AppSpacing.fabAboveFloatingBar
+                            )
+                    )
+                }
+
+                is NotesResult.EmptySearch -> {
+                    EmptySearchNotesContent(
+                        query = result.query,
+                        onClearSearchClick = { onAction(NotesAction.SearchQueryChanged("")) },
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(
@@ -199,6 +252,55 @@ fun NotesListScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun EmptySearchNotesContent(
+    query: String,
+    onClearSearchClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = AppSpacing.emptyScreenHorizontal, vertical = AppSpacing.m),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = Icons.Default.Search,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(AppSizes.errorIconCircleSize)
+        )
+        Spacer(modifier = Modifier.height(AppSpacing.screenPadding))
+        Text(
+            text = stringResource(R.string.empty_search_title),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(AppSpacing.m))
+        Text(
+            text = stringResource(R.string.empty_search_subtitle, query),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(AppSpacing.screenPadding))
+        FilledTonalButton(
+            onClick = onClearSearchClick,
+            shape = AppShapes.pillButton,
+            modifier = Modifier.height(AppSizes.touchTargetMin)
+        ) {
+            Text(
+                text = stringResource(R.string.clear_search),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }
@@ -512,7 +614,21 @@ private fun NotesListScreenEmptyPreview() {
     }
 }
 
-@Preview(showBackground = true, name = "3. Error State")
+@Preview(showBackground = true, name = "3. Empty Search State")
+@Composable
+private fun NotesListScreenEmptySearchPreview() {
+    BrainPadTheme(colorPalette = AppColorPalette.DEFAULT) {
+        NotesListScreen(
+            state = NotesUiState(
+                query = "Kotlin Flow",
+                result = NotesResult.EmptySearch(query = "Kotlin Flow")
+            ),
+            onAction = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "4. Error State")
 @Composable
 private fun NotesListScreenErrorPreview() {
     BrainPadTheme(colorPalette = AppColorPalette.DEFAULT) {
@@ -523,7 +639,7 @@ private fun NotesListScreenErrorPreview() {
     }
 }
 
-@Preview(showBackground = true, name = "4. Loading State")
+@Preview(showBackground = true, name = "5. Loading State")
 @Composable
 private fun NotesListScreenLoadingPreview() {
     BrainPadTheme(colorPalette = AppColorPalette.DEFAULT) {
