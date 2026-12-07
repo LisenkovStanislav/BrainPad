@@ -17,13 +17,11 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -33,6 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import com.brainpad.app.R
+import com.brainpad.app.data.network.userMessage
 import com.brainpad.app.model.*
 import com.brainpad.app.ui.theme.*
 import java.text.SimpleDateFormat
@@ -47,8 +46,7 @@ fun NotesListScreen(
     isSearchVisible: Boolean = state.query.isNotEmpty(),
     onToggleSearch: () -> Unit = {},
     onCreateNoteClick: () -> Unit = {},
-    onRecordVoiceClick: () -> Unit = {},
-    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
+    onRecordVoiceClick: () -> Unit = {}
 ) {
     val showFabs = state.result is NotesResult.Content && !isFavoritesTab
 
@@ -191,7 +189,9 @@ fun NotesListScreen(
                 is NotesResult.Error -> {
                     NoteNotFoundContent(
                         noteId = result.notFoundId,
-                        onBackToAllNotesClick = { onAction(NotesAction.ClearError) },
+                        networkError = result.networkError,
+                        onBackToAllNotesClick = { onAction(NotesAction.RetrySearch) },
+                        onReauthorizeClick = { onAction(NotesAction.ReauthorizeAndRetry) },
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(
@@ -224,32 +224,54 @@ fun NotesListScreen(
                                 onClick = { onAction(NotesAction.OpenNote(note.id)) }
                             )
                         }
-                    }
-                }
-            }
 
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = AppSpacing.snackbarAboveFloatingBar)
-            ) { data ->
-                Surface(
-                    shape = AppShapes.pillButton,
-                    color = Color(0xFF2B2B2E),
-                    contentColor = Color.White,
-                    shadowElevation = AppSizes.strokeMedium
-                ) {
-                    Text(
-                        text = data.visuals.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(
-                            horizontal = AppSpacing.cardPadding,
-                            vertical = AppSpacing.l
-                        )
-                    )
+                        if (state.nextCursor != null || state.appendLoading || state.appendError != null) {
+                            item(key = "pagination_footer") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = AppSpacing.m),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    when {
+                                        state.appendLoading -> {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(AppSizes.iconLarge),
+                                                strokeWidth = AppSizes.borderThin
+                                            )
+                                        }
+                                        state.appendError != null -> {
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(AppSpacing.s)
+                                            ) {
+                                                Text(
+                                                    text = state.appendError.userMessage(),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.error,
+                                                    textAlign = TextAlign.Center
+                                                )
+                                                FilledTonalButton(
+                                                    onClick = { onAction(NotesAction.LoadMore) },
+                                                    shape = AppShapes.pillButton
+                                                ) {
+                                                    Text("Повторить загрузку страницы")
+                                                }
+                                            }
+                                        }
+                                        state.nextCursor != null -> {
+                                            FilledTonalButton(
+                                                onClick = { onAction(NotesAction.LoadMore) },
+                                                shape = AppShapes.pillButton
+                                            ) {
+                                                Text("Загрузить ещё")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

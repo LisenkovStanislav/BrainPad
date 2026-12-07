@@ -1,5 +1,7 @@
 package com.brainpad.app.model
 
+import com.brainpad.app.data.network.NetworkError
+
 enum class AppThemeMode {
     SYSTEM, LIGHT, DARK
 }
@@ -18,6 +20,9 @@ data class NotesUiState(
     val result: NotesResult = NotesResult.Loading,
     val activeNote: Note? = null,
     val isAscendingSort: Boolean = false,
+    val nextCursor: String? = null,
+    val appendLoading: Boolean = false,
+    val appendError: NetworkError? = null,
     val userMessage: String? = null,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val colorPalette: AppColorPalette = AppColorPalette.DYNAMIC
@@ -28,7 +33,10 @@ sealed interface NotesResult {
     data object Empty : NotesResult
     data class EmptySearch(val query: String) : NotesResult
     data class Content(val notes: List<Note>) : NotesResult
-    data class Error(val notFoundId: String) : NotesResult
+    data class Error(
+        val notFoundId: String,
+        val networkError: NetworkError? = null
+    ) : NotesResult
 }
 
 sealed interface NotesAction {
@@ -38,7 +46,9 @@ sealed interface NotesAction {
     data class ChangeThemeMode(val mode: AppThemeMode) : NotesAction
     data class ChangeColorPalette(val palette: AppColorPalette) : NotesAction
     data class SearchQueryChanged(val query: String) : NotesAction
+    data object LoadMore : NotesAction
     data object RetrySearch : NotesAction
+    data object ReauthorizeAndRetry : NotesAction
     data object CloseNote : NotesAction
     data object ToggleSort : NotesAction
     data object ClearError : NotesAction
