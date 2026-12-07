@@ -206,7 +206,7 @@ class NetworkNoteRepositoryTest {
         val observedRequest = AtomicReference<Job>()
         val observePlugin = createClientPlugin("ObserveRequest") {
             onRequest { request, _ ->
-                observedRequest.set(request.executionContext[Job])
+                observedRequest.set(request.executionContext)
             }
         }
         val observedClient = client.config {
@@ -223,7 +223,7 @@ class NetworkNoteRepositoryTest {
         )
 
         var result: LoadResult<*>? = null
-        val job = launch {
+        val job = launch(Dispatchers.IO) {
             result = repositoryFor(observedClient).search(defaultParams)
         }
         withContext(Dispatchers.IO) {

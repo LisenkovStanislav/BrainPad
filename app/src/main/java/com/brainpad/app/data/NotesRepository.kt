@@ -23,10 +23,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import java.io.IOException
-import kotlin.time.Duration.Companion.seconds
 
 interface NoteRepository {
     suspend fun search(
@@ -55,11 +53,7 @@ class NetworkNoteRepository(
         params: SearchParams,
         cursor: String?
     ): LoadResult<NotePage> = try {
-        val pageDto = withTimeoutOrNull(8.seconds) {
-            remote.searchWithRetry(params, cursor)
-        } ?: return LoadResult.Failure(NetworkError.Unavailable)
-
-        val domainPage = pageDto.toDomain()
+        val domainPage = remote.searchWithRetry(params, cursor).toDomain()
         cacheMutex.withLock {
             domainPage.items.forEach { note ->
                 localNotes[note.id] = note
@@ -76,11 +70,7 @@ class NetworkNoteRepository(
             return LoadResult.Success(local)
         }
         return try {
-            val dto = withTimeoutOrNull(8.seconds) {
-                remote.getById(id)
-            } ?: return LoadResult.Failure(NetworkError.Unavailable)
-
-            val note = dto.toDomain()
+            val note = remote.getById(id).toDomain()
             cacheMutex.withLock {
                 localNotes[note.id] = note
             }
@@ -147,17 +137,14 @@ class NetworkNoteRepository(
         val note = cacheMutex.withLock { localNotes[id] }
             ?: return LoadResult.Failure(NetworkError.NotFound)
 
-        val exportedDto = withTimeoutOrNull(8.seconds) {
-            remote.create(
-                CreateNoteDto(
-                    id = note.id,
-                    title = note.title.ifBlank { "Untitled" },
-                    content = note.content,
-                    expiresInDays = 7
-                )
+        val exportedDto = remote.create(
+            CreateNoteDto(
+                id = note.id,
+                title = note.title.ifBlank { "Untitled" },
+                content = note.content,
+                expiresInDays = 7
             )
-        } ?: return LoadResult.Failure(NetworkError.Unavailable)
-
+        )
         LoadResult.Success(exportedDto.toDomain())
     } catch (error: Exception) {
         mapExceptionToFailure(error)
