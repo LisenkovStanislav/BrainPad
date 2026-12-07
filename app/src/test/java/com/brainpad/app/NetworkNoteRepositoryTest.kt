@@ -100,7 +100,11 @@ class NetworkNoteRepositoryTest {
     ): NetworkNoteRepository {
         val api = NoteApiService(httpClient)
         val remote = RemoteNoteDataSource(api, clock)
-        return NetworkNoteRepository(remote, tokens)
+        return NetworkNoteRepository(
+            remote = remote,
+            tokenProvider = tokens,
+            useRemoteSearch = true
+        )
     }
 
     private fun jsonResponse(

@@ -153,6 +153,7 @@ fun BrainPadApp(
     LaunchedEffect(deepLinkNoteId) {
         deepLinkNoteId?.let { targetId ->
             isForwardTransition = true
+            viewModel.openNote(targetId)
             while (backStack.size > 1) {
                 backStack.removeLastOrNull()
             }
