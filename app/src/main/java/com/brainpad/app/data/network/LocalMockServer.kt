@@ -1,12 +1,12 @@
 package com.brainpad.app.data.network
 
 import kotlinx.serialization.encodeToString
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.InputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
@@ -92,6 +92,22 @@ class LocalMockServer {
         )
     )
 
+    private val sharedCloudNotes = ConcurrentHashMap<String, NoteDto>().apply {
+        val sevenDaysMillis = 7L * 24L * 60L * 60L * 1000L
+        val now = System.currentTimeMillis()
+        put(
+            "cloud-777",
+            NoteDto(
+                id = "cloud-777",
+                title = "Shared Note via Deep Link",
+                content = "This note was downloaded from the cloud server via brainpad://note/cloud-777. It is not saved locally until you explicitly save it.",
+                timestamp = now,
+                isFavorite = false,
+                expiresAt = now + sevenDaysMillis
+            )
+        )
+    }
+
     val baseUrl: String
         get() {
             ensureStarted()
@@ -117,10 +133,27 @@ class LocalMockServer {
         }
     }
 
+    private fun readAsciiLine(input: InputStream): String? {
+        val buffer = java.io.ByteArrayOutputStream()
+        while (true) {
+            val b = input.read()
+            if (b == -1) {
+                return if (buffer.size() == 0) null else buffer.toString(Charsets.UTF_8.name())
+            }
+            if (b == '\n'.code) {
+                break
+            }
+            if (b != '\r'.code) {
+                buffer.write(b)
+            }
+        }
+        return buffer.toString(Charsets.UTF_8.name())
+    }
+
     private fun handleClient(client: Socket) {
         client.use { socket ->
-            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
-            val requestLine = reader.readLine() ?: return
+            val input = socket.getInputStream()
+            val requestLine = readAsciiLine(input) ?: return
             val parts = requestLine.split(" ")
             if (parts.size < 2) return
             val method = parts[0]
@@ -129,7 +162,7 @@ class LocalMockServer {
             var contentLength = 0
             var authHeader: String? = null
             while (true) {
-                val line = reader.readLine() ?: break
+                val line = readAsciiLine(input) ?: break
                 if (line.isEmpty()) break
                 if (line.startsWith("Content-Length:", ignoreCase = true)) {
                     contentLength = line.substringAfter(":").trim().toIntOrNull() ?: 0
@@ -138,14 +171,14 @@ class LocalMockServer {
                 }
             }
 
-            val bodyChars = CharArray(contentLength)
+            val bodyBytes = ByteArray(contentLength)
             var readTotal = 0
             while (readTotal < contentLength) {
-                val r = reader.read(bodyChars, readTotal, contentLength - readTotal)
+                val r = input.read(bodyBytes, readTotal, contentLength - readTotal)
                 if (r == -1) break
                 readTotal += r
             }
-            val requestBody = String(bodyChars, 0, readTotal)
+            val requestBody = String(bodyBytes, 0, readTotal, Charsets.UTF_8)
 
             val path = fullPath.substringBefore("?")
             val queryString = fullPath.substringAfter("?", "")
@@ -154,7 +187,7 @@ class LocalMockServer {
             val sort = queryParams["sort"].orEmpty()
             val cursor = queryParams["cursor"]
 
-            if (!isNetworkAvailable && method == "POST") {
+            if (!isNetworkAvailable) {
                 return
             }
 
@@ -193,7 +226,7 @@ class LocalMockServer {
                 writeResponse(socket, 200, "OK", apiJson.encodeToString(pageDto))
             } else if (method == "GET" && path.startsWith("/api/notes/")) {
                 val id = path.removePrefix("/api/notes/")
-                val note = notes.find { it.id == id }
+                val note = sharedCloudNotes[id] ?: notes.find { it.id == id }
                 if (note != null) {
                     val now = System.currentTimeMillis()
                     if (note.expiresAt != null && now > note.expiresAt) {
@@ -211,20 +244,15 @@ class LocalMockServer {
                 } else {
                     val sevenDaysMillis = createDto.expiresInDays * 24L * 60L * 60L * 1000L
                     val now = System.currentTimeMillis()
-                    val existingIndex = notes.indexOfFirst { it.id == createDto.id }
                     val exported = NoteDto(
                         id = createDto.id,
                         title = createDto.title,
                         content = createDto.content,
                         timestamp = now,
-                        isFavorite = if (existingIndex != -1) notes[existingIndex].isFavorite else false,
+                        isFavorite = false,
                         expiresAt = now + sevenDaysMillis
                     )
-                    if (existingIndex != -1) {
-                        notes[existingIndex] = exported
-                    } else {
-                        notes.add(0, exported)
-                    }
+                    sharedCloudNotes[exported.id] = exported
                     writeResponse(socket, 201, "Created", apiJson.encodeToString(exported))
                 }
             } else if (method == "PUT" && path.startsWith("/api/notes/")) {

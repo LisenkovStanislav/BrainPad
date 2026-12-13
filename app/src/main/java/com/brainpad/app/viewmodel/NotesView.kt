@@ -3,11 +3,12 @@ package com.brainpad.app.viewmodel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.brainpad.app.R
 import com.brainpad.app.data.NetworkNoteRepository
 import com.brainpad.app.data.NoteRepository
 import com.brainpad.app.data.network.LoadResult
 import com.brainpad.app.data.network.NetworkError
-import com.brainpad.app.data.network.userMessage
+import com.brainpad.app.data.network.userMessageRes
 import com.brainpad.app.model.AppColorPalette
 import com.brainpad.app.model.AppThemeMode
 import com.brainpad.app.model.Note
@@ -17,6 +18,7 @@ import com.brainpad.app.model.NotesUiState
 import com.brainpad.app.model.SearchParams
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,7 +33,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
-import kotlinx.coroutines.cancelAndJoin
 
 @OptIn(FlowPreview::class)
 class NotesView(
@@ -71,18 +72,14 @@ class NotesView(
 
     private var searchJob: Job? = null
     private var appendJob: Job? = null
+    private var openNoteJob: Job? = null
     private var retryNotBefore: TimeMark? = null
 
     init {
         startObservingSearch()
         val restoredNoteId = savedStateHandle.get<String>(KEY_ACTIVE_NOTE_ID)
         if (restoredNoteId != null) {
-            viewModelScope.launch {
-                when (val res = repository.getNoteById(restoredNoteId)) {
-                    is LoadResult.Success -> _uiState.update { it.copy(activeNote = res.value) }
-                    is LoadResult.Failure -> Unit
-                }
-            }
+            openNote(restoredNoteId)
         }
     }
 
@@ -222,7 +219,6 @@ class NotesView(
         }
     }
 
-
     fun setOnlineStatus(isOnline: Boolean) {
         repository.setNetworkAvailable(isOnline)
     }
@@ -236,7 +232,7 @@ class NotesView(
         if (_uiState.value.result is NotesResult.Loading) return
         if (retryNotBefore?.hasNotPassedNow() == true) {
             _uiState.update {
-                it.copy(userMessage = NetworkError.RateLimited(null).userMessage())
+                it.copy(userMessageRes = NetworkError.RateLimited(null).userMessageRes())
             }
             return
         }
@@ -254,19 +250,66 @@ class NotesView(
         if (query.value.equals("401", ignoreCase = true)) {
             onSearchQueryChanged("")
         }
-        _uiState.update { it.copy(userMessage = "Token refreshed") }
+        _uiState.update { it.copy(userMessageRes = R.string.msg_token_refreshed) }
         retryTrigger.update { it + 1 }
     }
 
-    fun openNote(id: String) {
-        viewModelScope.launch {
-            when (val res = repository.getNoteById(id)) {
+    fun openNote(id: String, forceRemote: Boolean = false) {
+        if (!forceRemote && openNoteJob?.isActive == true && savedStateHandle.get<String>(KEY_ACTIVE_NOTE_ID) == id) {
+            return
+        }
+        openNoteJob?.cancel()
+
+        if (!forceRemote) {
+            val cached = _uiState.value.activeNote?.takeIf { it.id == id }
+                ?: (_uiState.value.result as? NotesResult.Content)?.notes?.find { it.id == id }
+                ?: repository.getNoteByIdSync(id)
+
+            if (cached != null) {
+                savedStateHandle[KEY_ERROR_NOTE_ID] = null
+                savedStateHandle[KEY_ACTIVE_NOTE_ID] = cached.id
+                _uiState.update {
+                    it.copy(
+                        activeNote = cached,
+                        isDetailLoading = false,
+                        detailError = null
+                    )
+                }
+                return
+            }
+        }
+
+        savedStateHandle[KEY_ACTIVE_NOTE_ID] = id
+        openNoteJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    activeNote = null,
+                    isDetailLoading = true,
+                    detailError = null
+                )
+            }
+            when (val res = repository.getNoteById(id, forceRemote = forceRemote)) {
                 is LoadResult.Success -> {
                     savedStateHandle[KEY_ERROR_NOTE_ID] = null
                     savedStateHandle[KEY_ACTIVE_NOTE_ID] = res.value.id
-                    _uiState.update { it.copy(activeNote = res.value) }
+                    _uiState.update {
+                        it.copy(
+                            activeNote = res.value,
+                            isDetailLoading = false,
+                            detailError = null
+                        )
+                    }
                 }
-                is LoadResult.Failure -> showNotFoundError(id)
+                is LoadResult.Failure -> {
+                    savedStateHandle[KEY_ACTIVE_NOTE_ID] = null
+                    _uiState.update {
+                        it.copy(
+                            activeNote = null,
+                            isDetailLoading = false,
+                            detailError = res.error
+                        )
+                    }
+                }
             }
         }
     }
@@ -278,14 +321,16 @@ class NotesView(
                     _uiState.update {
                         it.copy(
                             activeNote = res.value,
-                            userMessage = "Note saved"
+                            isDetailLoading = false,
+                            detailError = null,
+                            userMessageRes = R.string.note_saved_message
                         )
                     }
                     retryTrigger.update { it + 1 }
                 }
                 is LoadResult.Failure -> {
                     _uiState.update {
-                        it.copy(userMessage = res.error.userMessage())
+                        it.copy(userMessageRes = res.error.userMessageRes())
                     }
                 }
             }
@@ -293,8 +338,15 @@ class NotesView(
     }
 
     fun closeNote() {
+        openNoteJob?.cancel()
         savedStateHandle[KEY_ACTIVE_NOTE_ID] = null
-        _uiState.update { it.copy(activeNote = null) }
+        _uiState.update {
+            it.copy(
+                activeNote = null,
+                isDetailLoading = false,
+                detailError = null
+            )
+        }
     }
 
     fun showNotFoundError(id: String) {
@@ -303,6 +355,7 @@ class NotesView(
         _uiState.update {
             it.copy(
                 activeNote = null,
+                isDetailLoading = false,
                 result = NotesResult.Error(notFoundId = id, networkError = NetworkError.NotFound)
             )
         }
@@ -318,17 +371,18 @@ class NotesView(
         _uiState.update {
             it.copy(
                 isAscendingSort = newSortAsc,
-                userMessage = if (newSortAsc) "Sorted: oldest first" else "Sorted: newest first"
+                userMessageRes = if (newSortAsc) R.string.msg_sorted_oldest else R.string.msg_sorted_newest
             )
         }
     }
 
     private fun clearUserMessage() {
-        _uiState.update { it.copy(userMessage = null) }
+        _uiState.update { it.copy(userMessageRes = null) }
     }
 
     fun getNoteById(id: String): Note? {
-        return repository.getNoteByIdSync(id)
+        return _uiState.value.activeNote?.takeIf { it.id == id }
+            ?: repository.getNoteByIdSync(id)
     }
 
     fun exportNoteForSharing(noteId: String, onExportSuccess: (String) -> Unit) {
@@ -336,13 +390,13 @@ class NotesView(
             when (val res = repository.exportNoteToServer(noteId)) {
                 is LoadResult.Success -> {
                     _uiState.update {
-                        it.copy(userMessage = "Заметка выгружена на сервер (ссылка активна 7 дней)")
+                        it.copy(userMessageRes = R.string.msg_note_exported)
                     }
                     onExportSuccess(res.value.id)
                 }
                 is LoadResult.Failure -> {
                     _uiState.update {
-                        it.copy(userMessage = res.error.userMessage())
+                        it.copy(userMessageRes = res.error.userMessageRes())
                     }
                 }
             }
@@ -357,13 +411,17 @@ class NotesView(
                     _uiState.update { current ->
                         current.copy(
                             activeNote = if (current.activeNote?.id == id) updated else current.activeNote,
-                            userMessage = if (updated.isFavorite) "Added to favorites" else "Removed from favorites"
+                            userMessageRes = if (updated.isFavorite) {
+                                R.string.msg_added_to_favorites
+                            } else {
+                                R.string.msg_removed_from_favorites
+                            }
                         )
                     }
                     retryTrigger.update { it + 1 }
                 }
                 is LoadResult.Failure -> {
-                    _uiState.update { it.copy(userMessage = res.error.userMessage()) }
+                    _uiState.update { it.copy(userMessageRes = res.error.userMessageRes()) }
                 }
             }
         }

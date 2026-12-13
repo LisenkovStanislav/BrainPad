@@ -1,5 +1,6 @@
 package com.brainpad.app.model
 
+import androidx.annotation.StringRes
 import com.brainpad.app.data.network.NetworkError
 
 enum class AppThemeMode {
@@ -19,11 +20,13 @@ data class NotesUiState(
     val query: String = "",
     val result: NotesResult = NotesResult.Loading,
     val activeNote: Note? = null,
+    val isDetailLoading: Boolean = false,
+    val detailError: NetworkError? = null,
     val isAscendingSort: Boolean = false,
     val nextCursor: String? = null,
     val appendLoading: Boolean = false,
     val appendError: NetworkError? = null,
-    val userMessage: String? = null,
+    @StringRes val userMessageRes: Int? = null,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val colorPalette: AppColorPalette = AppColorPalette.DYNAMIC
 )

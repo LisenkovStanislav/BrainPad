@@ -10,8 +10,12 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 fun NetworkCapabilities?.hasInternet(): Boolean =
-    this?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
-            hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    this != null &&
+            hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            (hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                    hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+                    hasTransport(NetworkCapabilities.TRANSPORT_VPN))
 
 class ConnectivityObserver(context: Context) {
 
@@ -31,7 +35,7 @@ class ConnectivityObserver(context: Context) {
             }
 
             override fun onLost(network: Network) {
-                trySend(false)
+                trySend(isCurrentlyOnline())
             }
 
             override fun onUnavailable() {

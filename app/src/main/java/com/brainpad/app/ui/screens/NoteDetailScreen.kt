@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import com.brainpad.app.R
+import com.brainpad.app.data.network.NetworkError
 import com.brainpad.app.model.Note
 import com.brainpad.app.ui.theme.AppShapes
 import com.brainpad.app.ui.theme.AppSpacing
@@ -28,7 +29,10 @@ import java.util.Date
 fun NoteDetailScreen(
     noteId: String,
     note: Note?,
+    isLoading: Boolean = false,
+    networkError: NetworkError? = null,
     onBackClick: () -> Unit,
+    onRetryClick: () -> Unit = onBackClick,
     onEditClick: (String) -> Unit,
     onShareClick: (String) -> Unit,
     onToggleFavoriteClick: (String) -> Unit = {}
@@ -83,63 +87,79 @@ fun NoteDetailScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
-        if (note == null) {
-            NoteNotFoundContent(
-                noteId = noteId,
-                onBackToAllNotesClick = onBackClick,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            )
-        } else {
-            val locale = LocalConfiguration.current.locales[0]
+        when {
+            isLoading -> {
+                LoadingNotesView(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
+            }
+            note == null -> {
+                NoteNotFoundContent(
+                    noteId = noteId,
+                    networkError = networkError,
+                    onBackToAllNotesClick = if (networkError != null && networkError !is NetworkError.NotFound) {
+                        onRetryClick
+                    } else {
+                        onBackClick
+                    },
+                    onReauthorizeClick = onRetryClick,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
+            }
+            else -> {
+                val locale = LocalConfiguration.current.locales[0]
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(AppSpacing.screenPadding)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(AppSpacing.screenPadding)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(AppSpacing.screenPadding)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.screenPadding)
                 ) {
-                    Text(
-                        text = if (note.title.isNotBlank()) note.title else stringResource(R.string.no_name),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-
-                    Spacer(modifier = Modifier.width(AppSpacing.m))
-
-                    Surface(
-                        shape = AppShapes.dateBadge,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = SimpleDateFormat("MMM d", locale).format(Date(note.timestamp)),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(
-                                horizontal = AppSpacing.m,
-                                vertical = AppSpacing.xs
-                            )
+                            text = if (note.title.isNotBlank()) note.title else stringResource(R.string.no_name),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
+
+                        Spacer(modifier = Modifier.width(AppSpacing.m))
+
+                        Surface(
+                            shape = AppShapes.dateBadge,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Text(
+                                text = SimpleDateFormat("MMM d", locale).format(Date(note.timestamp)),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(
+                                    horizontal = AppSpacing.m,
+                                    vertical = AppSpacing.xs
+                                )
+                            )
+                        }
                     }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Text(
+                        text = note.content,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                Text(
-                    text = note.content,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
             }
         }
     }

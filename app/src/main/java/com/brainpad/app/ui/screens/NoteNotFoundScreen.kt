@@ -18,7 +18,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.brainpad.app.R
 import com.brainpad.app.data.network.NetworkError
-import com.brainpad.app.data.network.userMessage
+import com.brainpad.app.data.network.userMessageRes
 import com.brainpad.app.ui.theme.*
 
 @Composable
@@ -32,26 +32,26 @@ fun NoteNotFoundContent(
     val safeNoteId = if (noteId.length > 32) noteId.take(32) + "…" else noteId
 
     val titleText = when (networkError) {
-        NetworkError.Unauthorized -> "Требуется авторизация (401)"
-        is NetworkError.Conflict -> "Конфликт данных (409)"
-        is NetworkError.RateLimited -> "Лимит запросов (429)"
-        NetworkError.Unavailable -> "Сервер недоступен"
-        NetworkError.InvalidData -> "Ошибка формата данных"
+        NetworkError.Unauthorized -> stringResource(R.string.error_title_unauthorized)
+        is NetworkError.Conflict -> stringResource(R.string.error_title_conflict)
+        is NetworkError.RateLimited -> stringResource(R.string.error_title_rate_limited)
+        NetworkError.Unavailable -> stringResource(R.string.error_title_unavailable)
+        NetworkError.InvalidData -> stringResource(R.string.error_title_invalid_data)
         else -> stringResource(R.string.note_not_found_title)
     }
 
     val subtitleText = if (networkError != null && networkError !is NetworkError.NotFound) {
-        networkError.userMessage()
+        stringResource(networkError.userMessageRes())
     } else {
         stringResource(R.string.note_not_found_message, safeNoteId)
     }
 
     val buttonText = when (networkError) {
-        NetworkError.Unauthorized -> "Войти заново"
-        is NetworkError.Conflict -> "Перечитать данные"
+        NetworkError.Unauthorized -> stringResource(R.string.error_action_reauthorize)
+        is NetworkError.Conflict -> stringResource(R.string.error_action_reload)
         is NetworkError.RateLimited,
         NetworkError.Unavailable,
-        NetworkError.InvalidData -> "Повторить запрос"
+        NetworkError.InvalidData -> stringResource(R.string.error_action_retry)
         else -> stringResource(R.string.back_to_all_notes)
     }
 

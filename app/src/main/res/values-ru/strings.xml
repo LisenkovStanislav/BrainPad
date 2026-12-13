@@ -3,26 +3,21 @@
     <string name="your_notes">Ваши заметки</string>
     <string name="no_name">Без названия</string>
 
-    <!-- Empty State -->
     <string name="no_notes_title">Заметок пока нет</string>
     <string name="no_notes_subtitle">Нажмите + или иконку микрофона, чтобы создать первую заметку</string>
     <string name="create_note">Создать заметку</string>
 
-    <!-- Loading State -->
     <string name="loading_notes">Загрузка заметок…</string>
 
-    <!-- Error State -->
     <string name="note_not_found_title">Заметка не найдена</string>
     <string name="note_not_found_message">Заметка, которую вы пытаетесь открыть по ссылке, не существует или была удалена (ID: #%1$s).</string>
     <string name="back_to_all_notes">Ко всем заметкам</string>
 
-    <!-- Edit Screen -->
     <string name="new_note_title">Новая заметка</string>
     <string name="edit_note_title">Редактирование</string>
     <string name="title_placeholder">Заголовок</string>
     <string name="content_placeholder">Текст заметки…</string>
 
-    <!-- Content Descriptions (TalkBack Accessibility) -->
     <string name="cd_search">Поиск заметок</string>
     <string name="cd_settings">Настройки</string>
     <string name="cd_sort">Сортировка заметок</string>
@@ -31,13 +26,11 @@
     <string name="cd_back">Назад</string>
     <string name="cd_share">Поделиться заметкой</string>
 
-    <!-- Intents & Errors -->
     <string name="share_chooser_title">Поделиться заметкой</string>
     <string name="error_invalid_path">Ошибка: неверное количество параметров пути</string>
     <string name="error_invalid_host">Ошибка: ссылка повреждена (неправильный хост)</string>
     <string name="error_empty_id">Ошибка: ссылка повреждена (ID не указан)</string>
 
-    <!-- Detail, Edit & Adaptive Placeholder -->
     <string name="detail_title">Просмотр заметки</string>
     <string name="detail_placeholder">Выберите заметку для просмотра</string>
     <string name="cd_edit_note">Редактировать заметку</string>
@@ -48,7 +41,6 @@
     <string name="discard_cancel">Остаться</string>
     <string name="note_saved_message">Заметка сохранена</string>
 
-    <!-- Bottom Navigation & Favorites -->
     <string name="nav_all_notes">Заметки</string>
     <string name="nav_favorites">Избранное</string>
     <string name="nav_settings">Настройки</string>
@@ -56,7 +48,6 @@
     <string name="no_favorites_subtitle">Нажмите на звёздочку внутри любой заметки, чтобы добавить её сюда</string>
     <string name="cd_toggle_favorite">В избранное</string>
 
-    <!-- Settings Screen -->
     <string name="settings_theme_section">Тема оформления</string>
     <string name="theme_system">Системная</string>
     <string name="theme_light">Светлая</string>
@@ -66,9 +57,36 @@
     <string name="palette_default">Стандартная</string>
     <string name="palette_monochrome">Чёрно-белая</string>
 
-    <!--  Search  -->
     <string name="search_placeholder">Поиск по заметкам…</string>
     <string name="empty_search_title">Ничего не найдено</string>
     <string name="empty_search_subtitle">По запросу «%1$s» заметок не найдено</string>
     <string name="clear_search">Сбросить поиск</string>
+
+    <string name="load_more">Загрузить ещё</string>
+    <string name="retry_page_load">Повторить загрузку страницы</string>
+
+    <string name="error_title_unauthorized">Требуется авторизация (401)</string>
+    <string name="error_title_conflict">Конфликт данных (409)</string>
+    <string name="error_title_rate_limited">Лимит запросов (429)</string>
+    <string name="error_title_unavailable">Сервер недоступен</string>
+    <string name="error_title_invalid_data">Ошибка формата данных</string>
+
+    <string name="error_action_reauthorize">Войти заново</string>
+    <string name="error_action_reload">Перечитать данные</string>
+    <string name="error_action_retry">Повторить запрос</string>
+
+    <string name="error_msg_unauthorized">Сессия истекла (401). Обновите авторизацию</string>
+    <string name="error_msg_not_found">Запрашиваемая заметка не найдена (404)</string>
+    <string name="error_msg_conflict_reload">Конфликт версий данных (409). Перечитайте список</string>
+    <string name="error_msg_conflict">Конфликт изменения данных на сервере (409)</string>
+    <string name="error_msg_rate_limited">Слишком много запросов (429). Подождите перед повтором</string>
+    <string name="error_msg_unavailable">Сервер временно недоступен или превышен тайм-аут. Попробуйте ещё раз</string>
+    <string name="error_msg_invalid_data">Не удалось прочитать данные ответа сервера (Invalid JSON / DTO)</string>
+
+    <string name="msg_token_refreshed">Токен авторизации обновлён</string>
+    <string name="msg_sorted_oldest">Сортировка: сначала старые</string>
+    <string name="msg_sorted_newest">Сортировка: сначала новые</string>
+    <string name="msg_added_to_favorites">Добавлено в избранное</string>
+    <string name="msg_removed_from_favorites">Удалено из избранного</string>
+    <string name="msg_note_exported">Заметка выгружена на сервер (ссылка активна 7 дней)</string>
 </resources>

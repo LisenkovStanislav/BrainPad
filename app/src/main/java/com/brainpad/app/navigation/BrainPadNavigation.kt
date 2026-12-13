@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -156,14 +157,15 @@ fun BrainPadApp(
             while (backStack.size > 1) {
                 backStack.removeLastOrNull()
             }
+            viewModel.openNote(targetId, forceRemote = true)
             backStack.selectNote(targetId)
             onDeepLinkConsumed()
         }
     }
 
-    LaunchedEffect(uiState.userMessage) {
-        uiState.userMessage?.let { message ->
-            snackbarHostState.showSnackbar(message)
+    LaunchedEffect(uiState.userMessageRes) {
+        uiState.userMessageRes?.let { resId ->
+            snackbarHostState.showSnackbar(context.getString(resId))
             viewModel.onAction(NotesAction.MessageShown)
         }
     }
@@ -184,7 +186,12 @@ fun BrainPadApp(
             ) {
                 NavDisplay(
                     backStack = backStack,
-                    onBack = { backStack.removeLastOrNull() },
+                    onBack = {
+                        if (backStack.lastOrNull() is NoteDetailKey) {
+                            viewModel.onAction(NotesAction.CloseNote)
+                        }
+                        backStack.removeLastOrNull()
+                    },
                     sceneStrategies = listOf(listDetailStrategy),
                     entryDecorators = listOf(
                         rememberSaveableStateHolderNavEntryDecorator(),
@@ -221,6 +228,7 @@ fun BrainPadApp(
                                         when (action) {
                                             is NotesAction.OpenNote -> {
                                                 isForwardTransition = true
+                                                viewModel.onAction(action)
                                                 backStack.selectNote(action.noteId)
                                             }
                                             else -> viewModel.onAction(action)
@@ -267,6 +275,7 @@ fun BrainPadApp(
                                         when (action) {
                                             is NotesAction.OpenNote -> {
                                                 isForwardTransition = true
+                                                viewModel.onAction(action)
                                                 backStack.selectNote(action.noteId)
                                             }
                                             else -> viewModel.onAction(action)
@@ -303,14 +312,39 @@ fun BrainPadApp(
                                 key = key,
                                 metadata = ListDetailSceneStrategy.detailPane(sceneKey = "notes_scene")
                             ) {
-                                val currentNote = (uiState.result as? NotesResult.Content)
-                                    ?.notes?.find { it.id == key.noteId }
-                                    ?: viewModel.getNoteById(key.noteId)
+                                LaunchedEffect(key.noteId) {
+                                    viewModel.openNote(key.noteId)
+                                }
+
+                                val activeForThisScreen = uiState.activeNote?.takeIf { it.id == key.noteId }
+
+                                var retainedNote by remember(key.noteId) {
+                                    mutableStateOf(
+                                        activeForThisScreen
+                                            ?: (uiState.result as? NotesResult.Content)
+                                                ?.notes?.find { it.id == key.noteId }
+                                            ?: viewModel.getNoteById(key.noteId)
+                                    )
+                                }
+
+                                if (activeForThisScreen != null) {
+                                    retainedNote = activeForThisScreen
+                                }
+
+                                val displayNote = if (uiState.isDetailLoading) null else (activeForThisScreen ?: retainedNote)
 
                                 NoteDetailScreen(
                                     noteId = key.noteId,
-                                    note = currentNote,
-                                    onBackClick = { backStack.removeLastOrNull() },
+                                    note = displayNote,
+                                    isLoading = uiState.isDetailLoading && displayNote == null,
+                                    networkError = uiState.detailError,
+                                    onBackClick = {
+                                        viewModel.onAction(NotesAction.CloseNote)
+                                        backStack.removeLastOrNull()
+                                    },
+                                    onRetryClick = {
+                                        viewModel.openNote(key.noteId, forceRemote = true)
+                                    },
                                     onEditClick = { id ->
                                         isForwardTransition = true
                                         backStack.add(NoteEditKey(id))
@@ -331,8 +365,9 @@ fun BrainPadApp(
                                 key = key,
                                 metadata = ListDetailSceneStrategy.detailPane(sceneKey = "notes_scene")
                             ) {
-                                val existingNote = (uiState.result as? NotesResult.Content)
-                                    ?.notes?.find { it.id == key.noteId }
+                                val existingNote = uiState.activeNote?.takeIf { it.id == key.noteId }
+                                    ?: (uiState.result as? NotesResult.Content)
+                                        ?.notes?.find { it.id == key.noteId }
                                     ?: viewModel.getNoteById(key.noteId)
 
                                 NoteEditScreen(
@@ -366,14 +401,14 @@ fun BrainPadApp(
             ) { data ->
                 Surface(
                     shape = AppShapes.pillButton,
-                    color = androidx.compose.ui.graphics.Color(0xFF2B2B2E),
-                    contentColor = androidx.compose.ui.graphics.Color.White,
+                    color = SnackbarContainerColor,
+                    contentColor = SnackbarContentColor,
                     shadowElevation = AppSizes.strokeMedium
                 ) {
                     Text(
                         text = data.visuals.message,
                         style = MaterialTheme.typography.bodyMedium,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.padding(
                             horizontal = AppSpacing.cardPadding,
                             vertical = AppSpacing.l

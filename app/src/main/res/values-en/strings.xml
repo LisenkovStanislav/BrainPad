@@ -3,26 +3,21 @@
     <string name="your_notes">Your notes</string>
     <string name="no_name">Untitled</string>
 
-    <!-- Empty State -->
     <string name="no_notes_title">No notes yet</string>
     <string name="no_notes_subtitle">Tap + or the mic icon to create your first note</string>
     <string name="create_note">Create Note</string>
 
-    <!-- Loading State -->
     <string name="loading_notes">Loading your notes…</string>
 
-    <!-- Error State -->
     <string name="note_not_found_title">Note not found</string>
     <string name="note_not_found_message">The note you are trying to open via link does not exist or has been deleted (ID: #%1$s).</string>
     <string name="back_to_all_notes">Back to all notes</string>
 
-    <!-- Edit Screen -->
     <string name="new_note_title">New note</string>
     <string name="edit_note_title">Edit note</string>
     <string name="title_placeholder">Title</string>
     <string name="content_placeholder">Note text…</string>
 
-    <!-- Content Descriptions (TalkBack Accessibility) -->
     <string name="cd_search">Search notes</string>
     <string name="cd_settings">Settings</string>
     <string name="cd_sort">Sort notes</string>
@@ -31,13 +26,21 @@
     <string name="cd_back">Navigate back</string>
     <string name="cd_share">Share note</string>
 
-    <!-- Intents & Errors -->
     <string name="share_chooser_title">Share note</string>
     <string name="error_invalid_path">Error: invalid number of path segments</string>
     <string name="error_invalid_host">Error: broken link (invalid host)</string>
     <string name="error_empty_id">Error: broken link (ID is missing)</string>
 
-    <!-- Bottom Navigation & Favorites -->
+    <string name="detail_title">Note details</string>
+    <string name="detail_placeholder">Select a note to view its content</string>
+    <string name="cd_edit_note">Edit note</string>
+    <string name="cd_save_note">Save note</string>
+    <string name="discard_changes_title">Discard unsaved changes?</string>
+    <string name="discard_changes_message">You have unsaved changes. Are you sure you want to leave without saving?</string>
+    <string name="discard_confirm">Discard</string>
+    <string name="discard_cancel">Stay</string>
+    <string name="note_saved_message">Note saved</string>
+
     <string name="nav_all_notes">Notes</string>
     <string name="nav_favorites">Favorites</string>
     <string name="nav_settings">Settings</string>
@@ -45,7 +48,6 @@
     <string name="no_favorites_subtitle">Tap the star icon inside any note to add it to favorites</string>
     <string name="cd_toggle_favorite">Toggle favorite</string>
 
-    <!-- Settings Screen -->
     <string name="settings_theme_section">Theme mode</string>
     <string name="theme_system">System default</string>
     <string name="theme_light">Light</string>
@@ -55,9 +57,36 @@
     <string name="palette_default">Default</string>
     <string name="palette_monochrome">Black &amp; White</string>
 
-    <!--  Search  -->
     <string name="search_placeholder">Search notes…</string>
     <string name="empty_search_title">No results found</string>
     <string name="empty_search_subtitle">No notes match your search \"%1$s\"</string>
     <string name="clear_search">Clear search</string>
+
+    <string name="load_more">Load more</string>
+    <string name="retry_page_load">Retry loading page</string>
+
+    <string name="error_title_unauthorized">Authorization required (401)</string>
+    <string name="error_title_conflict">Data conflict (409)</string>
+    <string name="error_title_rate_limited">Rate limit exceeded (429)</string>
+    <string name="error_title_unavailable">Server unavailable</string>
+    <string name="error_title_invalid_data">Invalid data format</string>
+
+    <string name="error_action_reauthorize">Sign in again</string>
+    <string name="error_action_reload">Reload data</string>
+    <string name="error_action_retry">Retry request</string>
+
+    <string name="error_msg_unauthorized">Session expired (401). Please refresh authorization</string>
+    <string name="error_msg_not_found">Requested note was not found (404)</string>
+    <string name="error_msg_conflict_reload">Data version conflict (409). Please reload the list</string>
+    <string name="error_msg_conflict">Data modification conflict on server (409)</string>
+    <string name="error_msg_rate_limited">Too many requests (429). Please wait before retrying</string>
+    <string name="error_msg_unavailable">Server is temporarily unavailable or timed out. Please try again</string>
+    <string name="error_msg_invalid_data">Failed to parse server response (Invalid JSON / DTO)</string>
+
+    <string name="msg_token_refreshed">Authorization token refreshed</string>
+    <string name="msg_sorted_oldest">Sorted: oldest first</string>
+    <string name="msg_sorted_newest">Sorted: newest first</string>
+    <string name="msg_added_to_favorites">Added to favorites</string>
+    <string name="msg_removed_from_favorites">Removed from favorites</string>
+    <string name="msg_note_exported">Note uploaded to server (link active for 7 days)</string>
 </resources>

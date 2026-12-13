@@ -1,5 +1,7 @@
 package com.brainpad.app.data.network
 
+import androidx.annotation.StringRes
+import com.brainpad.app.R
 import kotlin.time.Duration
 
 sealed interface NetworkError {
@@ -21,15 +23,16 @@ class ApiFailure(
     val error: NetworkError
 ) : Exception()
 
-fun NetworkError.userMessage(): String = when (this) {
-    NetworkError.Unauthorized -> "Сессия истекла (401). Обновите авторизацию"
-    NetworkError.NotFound -> "Запрашиваемая заметка не найдена (404)"
+@StringRes
+fun NetworkError.userMessageRes(): Int = when (this) {
+    NetworkError.Unauthorized -> R.string.error_msg_unauthorized
+    NetworkError.NotFound -> R.string.error_msg_not_found
     is NetworkError.Conflict -> if (reloadAllowed) {
-        "Конфликт версий данных (409). Перечитайте список"
+        R.string.error_msg_conflict_reload
     } else {
-        "Конфликт изменения данных на сервере (409)"
+        R.string.error_msg_conflict
     }
-    is NetworkError.RateLimited -> "Слишком много запросов (429). Подождите перед повтором"
-    NetworkError.Unavailable -> "Сервер временно недоступен или превышен тайм-аут. Попробуйте ещё раз"
-    NetworkError.InvalidData -> "Не удалось прочитать данные ответа сервера (Invalid JSON / DTO)"
+    is NetworkError.RateLimited -> R.string.error_msg_rate_limited
+    NetworkError.Unavailable -> R.string.error_msg_unavailable
+    NetworkError.InvalidData -> R.string.error_msg_invalid_data
 }

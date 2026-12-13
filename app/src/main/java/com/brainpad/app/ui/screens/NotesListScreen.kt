@@ -31,7 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import com.brainpad.app.R
-import com.brainpad.app.data.network.userMessage
+import com.brainpad.app.data.network.userMessageRes
 import com.brainpad.app.model.*
 import com.brainpad.app.ui.theme.*
 import java.text.SimpleDateFormat
@@ -246,7 +246,7 @@ fun NotesListScreen(
                                                 verticalArrangement = Arrangement.spacedBy(AppSpacing.s)
                                             ) {
                                                 Text(
-                                                    text = state.appendError.userMessage(),
+                                                    text = stringResource(state.appendError.userMessageRes()),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.error,
                                                     textAlign = TextAlign.Center
@@ -255,7 +255,7 @@ fun NotesListScreen(
                                                     onClick = { onAction(NotesAction.LoadMore) },
                                                     shape = AppShapes.pillButton
                                                 ) {
-                                                    Text("Повторить загрузку страницы")
+                                                    Text(stringResource(R.string.retry_page_load))
                                                 }
                                             }
                                         }
@@ -264,7 +264,7 @@ fun NotesListScreen(
                                                 onClick = { onAction(NotesAction.LoadMore) },
                                                 shape = AppShapes.pillButton
                                             ) {
-                                                Text("Загрузить ещё")
+                                                Text(stringResource(R.string.load_more))
                                             }
                                         }
                                     }
