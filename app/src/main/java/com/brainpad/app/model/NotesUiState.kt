@@ -26,6 +26,9 @@ data class NotesUiState(
     val nextCursor: String? = null,
     val appendLoading: Boolean = false,
     val appendError: NetworkError? = null,
+    val isRefreshing: Boolean = false,
+    val isCacheStale: Boolean = false,
+    val lastSyncTimestamp: Long? = null,
     @StringRes val userMessageRes: Int? = null,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val colorPalette: AppColorPalette = AppColorPalette.DYNAMIC
@@ -50,6 +53,7 @@ sealed interface NotesAction {
     data class ChangeColorPalette(val palette: AppColorPalette) : NotesAction
     data class SearchQueryChanged(val query: String) : NotesAction
     data object LoadMore : NotesAction
+    data object RefreshSharedNotes : NotesAction
     data object RetrySearch : NotesAction
     data object ReauthorizeAndRetry : NotesAction
     data object CloseNote : NotesAction

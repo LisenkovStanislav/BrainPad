@@ -338,6 +338,8 @@ fun BrainPadApp(
                                     noteId = key.noteId,
                                     note = displayNote,
                                     isLoading = uiState.isDetailLoading && displayNote == null,
+                                    isRefreshing = uiState.isRefreshing,
+                                    isCacheStale = uiState.isCacheStale,
                                     networkError = uiState.detailError,
                                     onBackClick = {
                                         viewModel.onAction(NotesAction.CloseNote)
@@ -345,6 +347,9 @@ fun BrainPadApp(
                                     },
                                     onRetryClick = {
                                         viewModel.openNote(key.noteId, forceRemote = true)
+                                    },
+                                    onRefreshClick = {
+                                        viewModel.refreshActiveNote(noteId = key.noteId, isManual = true)
                                     },
                                     onEditClick = { id ->
                                         isForwardTransition = true

@@ -1,7 +1,8 @@
 package com.brainpad.app.viewmodel
 
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.brainpad.app.R
 import com.brainpad.app.data.NetworkNoteRepository
@@ -16,9 +17,10 @@ import com.brainpad.app.model.NotesAction
 import com.brainpad.app.model.NotesResult
 import com.brainpad.app.model.NotesUiState
 import com.brainpad.app.model.SearchParams
+import com.brainpad.app.model.SyncStatus
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -34,10 +37,11 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class NotesView(
+    application: Application,
     private val savedStateHandle: SavedStateHandle
-) : ViewModel() {
+) : AndroidViewModel(application) {
 
     companion object {
         private const val KEY_ACTIVE_NOTE_ID = "active_note_id"
@@ -46,14 +50,15 @@ class NotesView(
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_COLOR_PALETTE = "color_palette"
         private const val KEY_SEARCH_QUERY = "search_query"
+        private const val PAGE_SIZE = 6
     }
 
-    private val repository: NoteRepository = NetworkNoteRepository.createDefault()
+    private val repository: NoteRepository = NetworkNoteRepository.createDefault(application)
     private val timeSource: TimeSource = TimeSource.Monotonic
 
     val query: StateFlow<String> = savedStateHandle.getStateFlow(KEY_SEARCH_QUERY, "")
-    private val isAscendingSort: StateFlow<Boolean> = savedStateHandle.getStateFlow(KEY_SORT_ASC, false)
-    private val retryTrigger = MutableStateFlow(0)
+    private val isAscendingSort = MutableStateFlow(savedStateHandle.get<Boolean>(KEY_SORT_ASC) ?: false)
+    private val visiblePageCount = MutableStateFlow(1)
 
     private val _uiState = MutableStateFlow(
         NotesUiState(
@@ -70,129 +75,152 @@ class NotesView(
     )
     val uiState: StateFlow<NotesUiState> = _uiState.asStateFlow()
 
-    private var searchJob: Job? = null
-    private var appendJob: Job? = null
+    private var observeJob: Job? = null
+    private var refreshJob: Job? = null
     private var openNoteJob: Job? = null
     private var retryNotBefore: TimeMark? = null
 
     init {
-        startObservingSearch()
+        viewModelScope.launch {
+            repository.ensureInitialNotesSeeded()
+            observeSettingsFromDataStore()
+            observeRoomNotes()
+        }
+
         val restoredNoteId = savedStateHandle.get<String>(KEY_ACTIVE_NOTE_ID)
         if (restoredNoteId != null) {
             openNote(restoredNoteId)
         }
     }
 
-    private fun startObservingSearch() {
-        if (searchJob?.isActive == true) return
-        searchJob = viewModelScope.launch {
-            combine(
-                query.map { it.trim() }.debounce(300.milliseconds).distinctUntilChanged(),
-                isAscendingSort,
-                retryTrigger
-            ) { text, isAsc, _ ->
-                SearchParams(query = text, isAscending = isAsc)
-            }.collectLatest { params ->
-                loadFirstPage(params)
+    private fun observeSettingsFromDataStore() {
+        viewModelScope.launch {
+            repository.settingsFlow.collectLatest { stored ->
+                isAscendingSort.value = stored.isAscendingSort
+                savedStateHandle[KEY_SORT_ASC] = stored.isAscendingSort
+                savedStateHandle[KEY_THEME_MODE] = stored.themeMode.name
+                savedStateHandle[KEY_COLOR_PALETTE] = stored.colorPalette.name
+                _uiState.update {
+                    it.copy(
+                        themeMode = stored.themeMode,
+                        colorPalette = stored.colorPalette,
+                        isAscendingSort = stored.isAscendingSort,
+                        lastSyncTimestamp = stored.lastSyncTimestamp
+                    )
+                }
             }
         }
     }
 
-    private suspend fun loadFirstPage(params: SearchParams) {
-        appendJob?.cancelAndJoin()
-        val deepLinkErrorId = savedStateHandle.get<String>(KEY_ERROR_NOTE_ID)
-        if (deepLinkErrorId != null) {
-            _uiState.update {
-                it.copy(
-                    result = NotesResult.Error(
-                        notFoundId = deepLinkErrorId,
-                        networkError = NetworkError.NotFound
+    private fun observeRoomNotes() {
+        if (observeJob?.isActive == true) return
+        observeJob = viewModelScope.launch {
+            val debouncedQuery = query
+                .map { it.trim() }
+                .debounce(300.milliseconds)
+                .distinctUntilChanged()
+
+            combine(
+                debouncedQuery,
+                isAscendingSort
+            ) { text, isAsc ->
+                visiblePageCount.value = 1
+                SearchParams(query = text, isAscending = isAsc)
+            }.flatMapLatest { params ->
+                combine(
+                    repository.observeNotes(params),
+                    visiblePageCount
+                ) { allMatchingNotes, pages ->
+                    Triple(params, allMatchingNotes, pages)
+                }
+            }.collectLatest { (params, allMatchingNotes, pages) ->
+                val deepLinkErrorId = savedStateHandle.get<String>(KEY_ERROR_NOTE_ID)
+                if (deepLinkErrorId != null) {
+                    _uiState.update {
+                        it.copy(
+                            result = NotesResult.Error(
+                                notFoundId = deepLinkErrorId,
+                                networkError = NetworkError.NotFound
+                            )
+                        )
+                    }
+                    return@collectLatest
+                }
+
+                val limit = pages * PAGE_SIZE
+                val visibleItems = allMatchingNotes.take(limit)
+                val nextCursor = if (allMatchingNotes.size > limit) "page-${pages + 1}" else null
+
+                val screenResult = when {
+                    visibleItems.isNotEmpty() -> NotesResult.Content(visibleItems)
+                    params.query.isNotBlank() -> NotesResult.EmptySearch(params.query)
+                    else -> NotesResult.Empty
+                }
+
+                val activeId = _uiState.value.activeNote?.id
+                val updatedActive = if (activeId != null) {
+                    allMatchingNotes.find { it.id == activeId } ?: _uiState.value.activeNote
+                } else {
+                    null
+                }
+
+                _uiState.update {
+                    it.copy(
+                        result = screenResult,
+                        activeNote = updatedActive,
+                        nextCursor = nextCursor,
+                        appendLoading = false
                     )
-                )
+                }
+            }
+        }
+    }
+
+    fun refreshActiveNote(noteId: String? = _uiState.value.activeNote?.id, isManual: Boolean = true) {
+        val targetId = noteId ?: savedStateHandle.get<String>(KEY_ACTIVE_NOTE_ID) ?: return
+        if (refreshJob?.isActive == true) return
+        if (retryNotBefore?.hasNotPassedNow() == true) {
+            if (isManual) {
+                _uiState.update {
+                    it.copy(userMessageRes = NetworkError.RateLimited(null).userMessageRes())
+                }
             }
             return
         }
 
-        retryNotBefore = null
-        _uiState.update {
-            it.copy(
-                result = NotesResult.Loading,
-                nextCursor = null,
-                appendLoading = false,
-                appendError = null
-            )
-        }
-
-        when (val res = repository.search(params, cursor = null)) {
-            is LoadResult.Success -> {
-                val items = res.value.items
-                val next = res.value.nextCursor
-                val screenResult = when {
-                    items.isEmpty() && params.query.isBlank() -> NotesResult.Empty
-                    items.isEmpty() -> NotesResult.EmptySearch(params.query)
-                    else -> NotesResult.Content(items)
-                }
-                _uiState.update {
-                    it.copy(
-                        result = screenResult,
-                        nextCursor = next,
-                        appendError = null
-                    )
-                }
-            }
-            is LoadResult.Failure -> {
-                postponeRetry(res.error)
-                _uiState.update {
-                    it.copy(
-                        result = NotesResult.Error(
-                            notFoundId = params.query.ifBlank { "API" },
-                            networkError = res.error
+        refreshJob = viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshing = true) }
+            when (val res = repository.refreshSingleNoteFromServer(targetId)) {
+                is LoadResult.Success -> {
+                    retryNotBefore = null
+                    _uiState.update {
+                        it.copy(
+                            activeNote = res.value,
+                            isRefreshing = false,
+                            isCacheStale = false,
+                            lastSyncTimestamp = res.value.shareMeta?.lastSyncedAt ?: it.lastSyncTimestamp,
+                            userMessageRes = if (isManual) R.string.msg_sync_completed else it.userMessageRes
                         )
-                    )
+                    }
+                }
+                is LoadResult.Failure -> {
+                    postponeRetry(res.error)
+                    _uiState.update {
+                        it.copy(
+                            isRefreshing = false,
+                            isCacheStale = true,
+                            userMessageRes = if (isManual) res.error.userMessageRes() else it.userMessageRes
+                        )
+                    }
                 }
             }
         }
     }
 
     fun onLoadMore() {
-        if (retryNotBefore?.hasNotPassedNow() == true) return
         val current = _uiState.value
-        val cursor = current.nextCursor ?: return
-        if (current.result is NotesResult.Loading || appendJob?.isActive == true) return
-        val currentParams = SearchParams(query.value.trim(), isAscendingSort.value)
-
-        appendJob = viewModelScope.launch {
-            _uiState.update { it.copy(appendLoading = true, appendError = null) }
-            try {
-                appendPage(currentParams, cursor)
-            } finally {
-                _uiState.update { it.copy(appendLoading = false) }
-            }
-        }
-    }
-
-    private suspend fun appendPage(params: SearchParams, cursor: String) {
-        when (val res = repository.search(params, cursor)) {
-            is LoadResult.Success -> {
-                _uiState.update { current ->
-                    val existingItems = (current.result as? NotesResult.Content)?.notes.orEmpty()
-                    if (res.value.nextCursor == cursor) {
-                        current.copy(appendError = NetworkError.InvalidData)
-                    } else {
-                        val merged = (existingItems + res.value.items).distinctBy { it.id }
-                        current.copy(
-                            result = NotesResult.Content(merged),
-                            nextCursor = res.value.nextCursor,
-                            appendError = null
-                        )
-                    }
-                }
-            }
-            is LoadResult.Failure -> {
-                postponeRetry(res.error)
-                _uiState.update { it.copy(appendError = res.error) }
-            }
-        }
+        if (current.nextCursor == null || current.appendLoading) return
+        visiblePageCount.update { it + 1 }
     }
 
     private fun postponeRetry(error: NetworkError) {
@@ -214,13 +242,19 @@ class NotesView(
             is NotesAction.ChangeColorPalette -> changeColorPalette(action.palette)
             is NotesAction.SearchQueryChanged -> onSearchQueryChanged(action.query)
             is NotesAction.LoadMore -> onLoadMore()
-            is NotesAction.RetrySearch -> onRetry()
+            is NotesAction.RefreshSharedNotes -> refreshActiveNote(isManual = true)
+            is NotesAction.RetrySearch -> clearNotFoundError()
             is NotesAction.ReauthorizeAndRetry -> onReauthorizeAndRetry()
         }
     }
 
     fun setOnlineStatus(isOnline: Boolean) {
         repository.setNetworkAvailable(isOnline)
+        if (isOnline) {
+            viewModelScope.launch {
+                repository.syncPendingSharedNotes()
+            }
+        }
     }
 
     private fun onSearchQueryChanged(newQuery: String) {
@@ -228,52 +262,41 @@ class NotesView(
         _uiState.update { it.copy(query = newQuery) }
     }
 
-    private fun onRetry() {
-        if (_uiState.value.result is NotesResult.Loading) return
-        if (retryNotBefore?.hasNotPassedNow() == true) {
-            _uiState.update {
-                it.copy(userMessageRes = NetworkError.RateLimited(null).userMessageRes())
-            }
-            return
-        }
-        savedStateHandle[KEY_ERROR_NOTE_ID] = null
-        val currentQuery = query.value
-        if (currentQuery.lowercase() in setOf("401", "404", "409", "429", "500", "error", "timeout", "badjson")) {
-            onSearchQueryChanged("")
-        }
-        retryTrigger.update { it + 1 }
-    }
-
     private fun onReauthorizeAndRetry() {
         repository.refreshAuthToken()
         savedStateHandle[KEY_ERROR_NOTE_ID] = null
-        if (query.value.equals("401", ignoreCase = true)) {
-            onSearchQueryChanged("")
-        }
         _uiState.update { it.copy(userMessageRes = R.string.msg_token_refreshed) }
-        retryTrigger.update { it + 1 }
+        refreshActiveNote(isManual = true)
     }
 
     fun openNote(id: String, forceRemote: Boolean = false) {
-        if (!forceRemote && openNoteJob?.isActive == true && savedStateHandle.get<String>(KEY_ACTIVE_NOTE_ID) == id) {
+        val alreadyActive = _uiState.value.activeNote?.takeIf { it.id == id }
+        if (!forceRemote && alreadyActive != null) {
             return
         }
         openNoteJob?.cancel()
 
         if (!forceRemote) {
-            val cached = _uiState.value.activeNote?.takeIf { it.id == id }
-                ?: (_uiState.value.result as? NotesResult.Content)?.notes?.find { it.id == id }
+            val cached = (_uiState.value.result as? NotesResult.Content)?.notes?.find { it.id == id }
                 ?: repository.getNoteByIdSync(id)
 
             if (cached != null) {
                 savedStateHandle[KEY_ERROR_NOTE_ID] = null
                 savedStateHandle[KEY_ACTIVE_NOTE_ID] = cached.id
-                _uiState.update {
-                    it.copy(
-                        activeNote = cached,
-                        isDetailLoading = false,
-                        detailError = null
-                    )
+                viewModelScope.launch {
+                    val stale = repository.isNoteCacheStale(cached.id)
+                    _uiState.update {
+                        it.copy(
+                            activeNote = cached,
+                            isDetailLoading = false,
+                            detailError = null,
+                            isCacheStale = stale,
+                            lastSyncTimestamp = cached.shareMeta?.lastSyncedAt ?: it.lastSyncTimestamp
+                        )
+                    }
+                    if (cached.shareMeta != null) {
+                        refreshActiveNote(noteId = cached.id, isManual = false)
+                    }
                 }
                 return
             }
@@ -296,7 +319,9 @@ class NotesView(
                         it.copy(
                             activeNote = res.value,
                             isDetailLoading = false,
-                            detailError = null
+                            detailError = null,
+                            isCacheStale = false,
+                            lastSyncTimestamp = res.value.shareMeta?.lastSyncedAt ?: it.lastSyncTimestamp
                         )
                     }
                 }
@@ -318,15 +343,22 @@ class NotesView(
         viewModelScope.launch {
             when (val res = repository.saveNote(id, title, content)) {
                 is LoadResult.Success -> {
+                    val savedNote = res.value
+                    val isPending = savedNote.shareMeta?.syncStatus == SyncStatus.PENDING
                     _uiState.update {
                         it.copy(
-                            activeNote = res.value,
+                            activeNote = savedNote,
                             isDetailLoading = false,
                             detailError = null,
-                            userMessageRes = R.string.note_saved_message
+                            isCacheStale = isPending,
+                            lastSyncTimestamp = savedNote.shareMeta?.lastSyncedAt ?: it.lastSyncTimestamp,
+                            userMessageRes = if (isPending) {
+                                R.string.msg_note_export_queued_offline
+                            } else {
+                                R.string.note_saved_message
+                            }
                         )
                     }
-                    retryTrigger.update { it + 1 }
                 }
                 is LoadResult.Failure -> {
                     _uiState.update {
@@ -339,11 +371,14 @@ class NotesView(
 
     fun closeNote() {
         openNoteJob?.cancel()
+        refreshJob?.cancel()
         savedStateHandle[KEY_ACTIVE_NOTE_ID] = null
         _uiState.update {
             it.copy(
                 activeNote = null,
                 isDetailLoading = false,
+                isRefreshing = false,
+                isCacheStale = false,
                 detailError = null
             )
         }
@@ -362,12 +397,16 @@ class NotesView(
     }
 
     fun clearNotFoundError() {
-        onRetry()
+        savedStateHandle[KEY_ERROR_NOTE_ID] = null
     }
 
     private fun toggleSort() {
         val newSortAsc = !isAscendingSort.value
+        isAscendingSort.value = newSortAsc
         savedStateHandle[KEY_SORT_ASC] = newSortAsc
+        viewModelScope.launch {
+            repository.updateSortOrder(newSortAsc)
+        }
         _uiState.update {
             it.copy(
                 isAscendingSort = newSortAsc,
@@ -390,13 +429,23 @@ class NotesView(
             when (val res = repository.exportNoteToServer(noteId)) {
                 is LoadResult.Success -> {
                     _uiState.update {
-                        it.copy(userMessageRes = R.string.msg_note_exported)
+                        it.copy(
+                            activeNote = if (it.activeNote?.id == noteId) res.value else it.activeNote,
+                            isCacheStale = false,
+                            lastSyncTimestamp = res.value.shareMeta?.lastSyncedAt ?: it.lastSyncTimestamp,
+                            userMessageRes = R.string.msg_note_exported
+                        )
                     }
                     onExportSuccess(res.value.id)
                 }
                 is LoadResult.Failure -> {
+                    val updatedLocal = repository.getNoteByIdSync(noteId)
                     _uiState.update {
-                        it.copy(userMessageRes = res.error.userMessageRes())
+                        it.copy(
+                            activeNote = if (it.activeNote?.id == noteId && updatedLocal != null) updatedLocal else it.activeNote,
+                            isCacheStale = true,
+                            userMessageRes = R.string.msg_note_export_queued_offline
+                        )
                     }
                 }
             }
@@ -418,7 +467,6 @@ class NotesView(
                             }
                         )
                     }
-                    retryTrigger.update { it + 1 }
                 }
                 is LoadResult.Failure -> {
                     _uiState.update { it.copy(userMessageRes = res.error.userMessageRes()) }
@@ -430,10 +478,16 @@ class NotesView(
     private fun changeThemeMode(mode: AppThemeMode) {
         savedStateHandle[KEY_THEME_MODE] = mode.name
         _uiState.update { it.copy(themeMode = mode) }
+        viewModelScope.launch {
+            repository.updateThemeMode(mode)
+        }
     }
 
     private fun changeColorPalette(palette: AppColorPalette) {
         savedStateHandle[KEY_COLOR_PALETTE] = palette.name
         _uiState.update { it.copy(colorPalette = palette) }
+        viewModelScope.launch {
+            repository.updateColorPalette(palette)
+        }
     }
 }
