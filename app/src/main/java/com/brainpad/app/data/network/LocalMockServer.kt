@@ -88,6 +88,13 @@ class LocalMockServer {
                 content = "Lecture 8: Testing HTTP methods, headers, DTO mappers, timeouts, and retry backoff.",
                 timestamp = 1710050000000L,
                 isFavorite = true
+            ),
+            NoteDto(
+                id = "cloud-777",
+                title = "Shared Note from Server (#cloud-777)",
+                content = "Эта заметка не хранилась локально на телефоне! Она была загружена по сети с сервера через Ktor Client (GET /api/notes/cloud-777) при переходе по ссылке Deep Link.",
+                timestamp = 1710600000000L,
+                isFavorite = false
             )
         )
     )
