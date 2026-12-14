@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.brainpad.app.R
+import com.brainpad.app.background.NoteReminderScheduler
 import com.brainpad.app.data.NetworkNoteRepository
 import com.brainpad.app.data.NoteRepository
 import com.brainpad.app.data.network.LoadResult
@@ -16,6 +17,7 @@ import com.brainpad.app.model.Note
 import com.brainpad.app.model.NotesAction
 import com.brainpad.app.model.NotesResult
 import com.brainpad.app.model.NotesUiState
+import com.brainpad.app.model.ReminderStatus
 import com.brainpad.app.model.SearchParams
 import com.brainpad.app.model.SyncStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -54,6 +56,7 @@ class NotesView(
     }
 
     private val repository: NoteRepository = NetworkNoteRepository.createDefault(application)
+    private val reminderScheduler = NoteReminderScheduler(application)
     private val timeSource: TimeSource = TimeSource.Monotonic
 
     val query: StateFlow<String> = savedStateHandle.getStateFlow(KEY_SEARCH_QUERY, "")
@@ -238,6 +241,8 @@ class NotesView(
             is NotesAction.ClearError -> clearNotFoundError()
             is NotesAction.MessageShown -> clearUserMessage()
             is NotesAction.ToggleFavorite -> toggleFavorite(action.noteId)
+            is NotesAction.ScheduleReminder -> scheduleReminder(action.noteId, action.triggerAtMillis)
+            is NotesAction.CancelReminder -> cancelReminder(action.noteId)
             is NotesAction.ChangeThemeMode -> changeThemeMode(action.mode)
             is NotesAction.ChangeColorPalette -> changeColorPalette(action.palette)
             is NotesAction.SearchQueryChanged -> onSearchQueryChanged(action.query)
@@ -245,6 +250,65 @@ class NotesView(
             is NotesAction.RefreshSharedNotes -> refreshActiveNote(isManual = true)
             is NotesAction.RetrySearch -> clearNotFoundError()
             is NotesAction.ReauthorizeAndRetry -> onReauthorizeAndRetry()
+        }
+    }
+
+    private fun scheduleReminder(noteId: String, triggerAtMillis: Long) {
+        if (triggerAtMillis <= System.currentTimeMillis()) {
+            _uiState.update { it.copy(userMessageRes = R.string.msg_reminder_time_in_past) }
+            return
+        }
+
+        viewModelScope.launch {
+            val current = _uiState.value.activeNote?.takeIf { it.id == noteId }
+                ?: repository.getNoteByIdSync(noteId)
+                ?: return@launch
+
+            if (repository.getNoteByIdSync(noteId) == null) {
+                repository.saveNote(current.id, current.title, current.content)
+            }
+
+            val usedExact = reminderScheduler.scheduleReminder(
+                noteId = noteId,
+                noteTitle = current.title,
+                noteContent = current.content,
+                triggerAtMillis = triggerAtMillis
+            )
+            _uiState.update { state ->
+                val updatedNote = state.activeNote?.takeIf { it.id == noteId }?.copy(
+                    reminderAt = triggerAtMillis,
+                    reminderStatus = ReminderStatus.SCHEDULED
+                ) ?: state.activeNote
+                state.copy(
+                    activeNote = updatedNote,
+                    userMessageRes = if (usedExact) {
+                        R.string.msg_reminder_scheduled_exact
+                    } else {
+                        R.string.msg_reminder_scheduled_inexact
+                    }
+                )
+            }
+        }
+    }
+
+    private fun cancelReminder(noteId: String) {
+        viewModelScope.launch {
+            val current = _uiState.value.activeNote
+            reminderScheduler.cancelReminder(
+                noteId = noteId,
+                noteTitle = current?.title.orEmpty(),
+                noteContent = current?.content.orEmpty()
+            )
+            _uiState.update { state ->
+                val updatedNote = state.activeNote?.takeIf { it.id == noteId }?.copy(
+                    reminderAt = null,
+                    reminderStatus = ReminderStatus.NONE
+                ) ?: state.activeNote
+                state.copy(
+                    activeNote = updatedNote,
+                    userMessageRes = R.string.msg_reminder_cancelled
+                )
+            }
         }
     }
 

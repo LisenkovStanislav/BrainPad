@@ -22,6 +22,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.brainpad.app.data.network.NoteDto
 import com.brainpad.app.model.Note
+import com.brainpad.app.model.ReminderStatus
 import com.brainpad.app.model.SharedNoteMeta
 import com.brainpad.app.model.SyncStatus
 import kotlinx.coroutines.flow.Flow
@@ -33,6 +34,13 @@ class SyncStatusConverter {
     @TypeConverter
     fun toSyncStatus(value: String): SyncStatus =
         runCatching { SyncStatus.valueOf(value) }.getOrDefault(SyncStatus.SYNCED)
+
+    @TypeConverter
+    fun fromReminderStatus(status: ReminderStatus): String = status.name
+
+    @TypeConverter
+    fun toReminderStatus(value: String): ReminderStatus =
+        runCatching { ReminderStatus.valueOf(value) }.getOrDefault(ReminderStatus.NONE)
 }
 
 @Entity(tableName = "notes")
@@ -42,7 +50,10 @@ data class NoteEntity(
     val content: String,
     val timestamp: Long,
     @ColumnInfo(name = "is_favorite") val isFavorite: Boolean,
-    @ColumnInfo(name = "ai_summary") val aiSummary: String? = null
+    @ColumnInfo(name = "ai_summary") val aiSummary: String? = null,
+    @ColumnInfo(name = "reminder_at") val reminderAt: Long? = null,
+    @ColumnInfo(name = "reminder_status", defaultValue = "NONE")
+    val reminderStatus: ReminderStatus = ReminderStatus.NONE
 )
 
 @Entity(
@@ -98,6 +109,8 @@ fun NoteWithShareMeta.toDomain(): Note = Note(
     timestamp = note.timestamp,
     isFavorite = note.isFavorite,
     aiSummary = note.aiSummary,
+    reminderAt = note.reminderAt,
+    reminderStatus = note.reminderStatus,
     shareMeta = shareMeta?.toDomain()
 )
 
@@ -107,7 +120,9 @@ fun Note.toEntity(): NoteEntity = NoteEntity(
     content = content,
     timestamp = timestamp,
     isFavorite = isFavorite,
-    aiSummary = aiSummary
+    aiSummary = aiSummary,
+    reminderAt = reminderAt,
+    reminderStatus = reminderStatus
 )
 
 fun NoteDto.toEntity(
@@ -156,6 +171,12 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE id IN (SELECT note_owner_id FROM shared_note_meta WHERE sync_status != 'SYNCED')")
     suspend fun getPendingSharedNotes(): List<NoteWithShareMeta>
 
+    @Query("SELECT * FROM notes WHERE reminder_status = 'SCHEDULED' AND reminder_at IS NOT NULL")
+    suspend fun getScheduledReminderNotes(): List<NoteEntity>
+
+    @Query("UPDATE notes SET reminder_at = :reminderAt, reminder_status = :status WHERE id = :noteId")
+    suspend fun updateReminderState(noteId: String, reminderAt: Long?, status: ReminderStatus)
+
     @Query("SELECT COUNT(*) FROM notes")
     suspend fun countNotes(): Int
 
@@ -200,12 +221,21 @@ interface NoteDao {
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE notes ADD COLUMN ai_summary TEXT")
+        db.execSQL("ALTER TABLE notes ADD COLUMN reminder_at INTEGER")
+        db.execSQL("ALTER TABLE notes ADD COLUMN reminder_status TEXT NOT NULL DEFAULT 'NONE'")
+    }
+}
+
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE notes ADD COLUMN reminder_at INTEGER")
+        db.execSQL("ALTER TABLE notes ADD COLUMN reminder_status TEXT NOT NULL DEFAULT 'NONE'")
     }
 }
 
 @Database(
     entities = [NoteEntity::class, SharedNoteMetaEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 @TypeConverters(SyncStatusConverter::class)
@@ -223,7 +253,7 @@ abstract class BrainPadDatabase : RoomDatabase() {
                     BrainPadDatabase::class.java,
                     "brainpad_room.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

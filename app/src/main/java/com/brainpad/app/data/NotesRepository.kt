@@ -156,10 +156,7 @@ class NetworkNoteRepository(
         val localMeta = localNote?.shareMeta
 
         if (localNote != null && localMeta != null && localMeta.syncStatus == SyncStatus.PENDING) {
-            return when (val exportRes = exportNoteToServer(id)) {
-                is LoadResult.Success -> exportRes
-                is LoadResult.Failure -> exportRes
-            }
+            return exportNoteToServer(id)
         }
 
         return try {
@@ -167,6 +164,11 @@ class NetworkNoteRepository(
             val remoteDomain = remoteDto.toDomain()
             val now = clock.millis()
             val sevenDaysMillis = 7L * 24L * 60L * 60L * 1000L
+
+            if (localNote != null && localNote.timestamp > remoteDomain.timestamp) {
+                return exportNoteToServer(id)
+            }
+
             val updatedMeta = SharedNoteMeta(
                 noteOwnerId = id,
                 deepLinkUrl = "brainpad://note/$id",
@@ -192,7 +194,7 @@ class NetworkNoteRepository(
         } catch (error: Exception) {
             val failure = mapExceptionToFailure(error)
             if (failure.error is NetworkError.NotFound && localNote != null && localMeta != null) {
-                local.removeShareMeta(localNote.id)
+                return exportNoteToServer(id)
             }
             failure
         }

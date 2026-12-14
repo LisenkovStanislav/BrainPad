@@ -1,6 +1,7 @@
 package com.brainpad.app.data.local
 
 import com.brainpad.app.model.Note
+import com.brainpad.app.model.ReminderStatus
 import com.brainpad.app.model.SearchParams
 import com.brainpad.app.model.SharedNoteMeta
 import com.brainpad.app.model.SyncStatus
@@ -20,6 +21,8 @@ interface NoteLocalDataSource {
     suspend fun countNotes(): Int
     suspend fun getSharedNotes(): List<Note>
     suspend fun getPendingSharedNotes(): List<Note>
+    suspend fun getScheduledReminderNotes(): List<Note>
+    suspend fun updateReminderState(noteId: String, reminderAt: Long?, status: ReminderStatus)
     suspend fun saveNoteWithShareMeta(note: Note, shareMeta: SharedNoteMeta? = note.shareMeta)
     suspend fun updateShareSyncStatus(noteId: String, status: SyncStatus, syncedAt: Long)
     suspend fun removeShareMeta(noteId: String)
@@ -65,6 +68,23 @@ class RoomNoteLocalDataSource(
 
     override suspend fun getPendingSharedNotes(): List<Note> =
         dao.getPendingSharedNotes().map { it.toDomain() }
+
+    override suspend fun getScheduledReminderNotes(): List<Note> =
+        dao.getScheduledReminderNotes().mapNotNull { getNoteById(it.id) }
+
+    override suspend fun updateReminderState(
+        noteId: String,
+        reminderAt: Long?,
+        status: ReminderStatus
+    ) {
+        dao.updateReminderState(noteId, reminderAt, status)
+        memoryMirror[noteId]?.let { existing ->
+            memoryMirror[noteId] = existing.copy(
+                reminderAt = reminderAt,
+                reminderStatus = status
+            )
+        }
+    }
 
     override suspend fun saveNoteWithShareMeta(
         note: Note,
@@ -157,6 +177,25 @@ class InMemoryNoteLocalDataSource(
     override suspend fun getPendingSharedNotes(): List<Note> = mutex.withLock {
         notesFlow.value.values.filter {
             it.shareMeta != null && it.shareMeta.syncStatus != SyncStatus.SYNCED
+        }
+    }
+
+    override suspend fun getScheduledReminderNotes(): List<Note> = mutex.withLock {
+        notesFlow.value.values.filter {
+            it.reminderStatus == ReminderStatus.SCHEDULED && it.reminderAt != null
+        }
+    }
+
+    override suspend fun updateReminderState(
+        noteId: String,
+        reminderAt: Long?,
+        status: ReminderStatus
+    ) = mutex.withLock {
+        notesFlow.update { current ->
+            val existing = current[noteId] ?: return@update current
+            LinkedHashMap(current).apply {
+                put(noteId, existing.copy(reminderAt = reminderAt, reminderStatus = status))
+            }
         }
     }
 

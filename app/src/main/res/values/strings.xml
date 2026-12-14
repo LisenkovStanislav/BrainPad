@@ -101,4 +101,21 @@
     <string name="share_meta_section_title">Cloud Share Link Metadata</string>
     <string name="share_meta_expires_at">Active until: %1$s</string>
     <string name="ai_summary_section_title">AI Structured Summary</string>
+
+    <string name="reminder_channel_name">Note Reminders</string>
+    <string name="reminder_channel_description">Notifications for scheduled note reminders</string>
+    <string name="reminder_notification_default_text">Tap to open your note in BrainPad</string>
+    <string name="reminder_section_title">Note Reminder</string>
+    <string name="reminder_select_date_time">Set a reminder date and time</string>
+    <string name="reminder_choose_button">Choose</string>
+    <string name="reminder_pick_time_title">Select time</string>
+    <string name="reminder_next_action">Next</string>
+    <string name="reminder_confirm_action">Save</string>
+    <string name="reminder_status_scheduled">Reminder: %1$s</string>
+    <string name="reminder_status_completed">Reminded: %1$s</string>
+    <string name="reminder_cancel_action">Cancel</string>
+    <string name="msg_reminder_scheduled_exact">Reminder scheduled</string>
+    <string name="msg_reminder_scheduled_inexact">Reminder scheduled (inexact mode)</string>
+    <string name="msg_reminder_cancelled">Reminder removed</string>
+    <string name="msg_reminder_time_in_past">Please choose a time in the future</string>
 </resources>

@@ -49,6 +49,8 @@ sealed interface NotesAction {
     data class OpenNote(val noteId: String) : NotesAction
     data class SaveNote(val noteId: String, val title: String, val content: String) : NotesAction
     data class ToggleFavorite(val noteId: String) : NotesAction
+    data class ScheduleReminder(val noteId: String, val triggerAtMillis: Long) : NotesAction
+    data class CancelReminder(val noteId: String) : NotesAction
     data class ChangeThemeMode(val mode: AppThemeMode) : NotesAction
     data class ChangeColorPalette(val palette: AppColorPalette) : NotesAction
     data class SearchQueryChanged(val query: String) : NotesAction

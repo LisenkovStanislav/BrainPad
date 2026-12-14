@@ -363,6 +363,12 @@ fun BrainPadApp(
                                     },
                                     onToggleFavoriteClick = { id ->
                                         viewModel.onAction(NotesAction.ToggleFavorite(id))
+                                    },
+                                    onScheduleReminderClick = { id, delayMs ->
+                                        viewModel.onAction(NotesAction.ScheduleReminder(id, delayMs))
+                                    },
+                                    onCancelReminderClick = { id ->
+                                        viewModel.onAction(NotesAction.CancelReminder(id))
                                     }
                                 )
                             }
