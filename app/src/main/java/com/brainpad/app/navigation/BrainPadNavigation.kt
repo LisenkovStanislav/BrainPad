@@ -324,7 +324,6 @@ fun BrainPadApp(
                                         activeForThisScreen
                                             ?: (uiState.result as? NotesResult.Content)
                                                 ?.notes?.find { it.id == key.noteId }
-                                            ?: viewModel.getNoteById(key.noteId)
                                     )
                                 }
 
@@ -380,7 +379,6 @@ fun BrainPadApp(
                                 val existingNote = uiState.activeNote?.takeIf { it.id == key.noteId }
                                     ?: (uiState.result as? NotesResult.Content)
                                         ?.notes?.find { it.id == key.noteId }
-                                    ?: viewModel.getNoteById(key.noteId)
 
                                 NoteEditScreen(
                                     noteId = key.noteId,

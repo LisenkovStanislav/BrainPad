@@ -25,6 +25,7 @@ import com.brainpad.app.model.AppColorPalette
 import com.brainpad.app.model.AppThemeMode
 import com.brainpad.app.model.Note
 import com.brainpad.app.model.NotePage
+import com.brainpad.app.model.ReminderStatus
 import com.brainpad.app.model.SearchParams
 import com.brainpad.app.model.SharedNoteMeta
 import com.brainpad.app.model.SyncStatus
@@ -60,7 +61,6 @@ interface NoteRepository {
     ): LoadResult<NotePage>
 
     suspend fun getNoteById(id: String, forceRemote: Boolean = false): LoadResult<Note>
-    fun getNoteByIdSync(id: String): Note?
     suspend fun saveNote(id: String, title: String, content: String): LoadResult<Note>
     suspend fun toggleFavorite(id: String): LoadResult<Note>
     suspend fun exportNoteToServer(id: String): LoadResult<Note>
@@ -252,8 +252,6 @@ class NetworkNoteRepository(
         return refreshSingleNoteFromServer(id)
     }
 
-    override fun getNoteByIdSync(id: String): Note? = local.getNoteByIdCached(id)
-
     override suspend fun saveNote(
         id: String,
         title: String,
@@ -272,6 +270,8 @@ class NetworkNoteRepository(
                 timestamp = now,
                 isFavorite = existing?.isFavorite ?: false,
                 aiSummary = existing?.aiSummary,
+                reminderAt = existing?.reminderAt,
+                reminderStatus = existing?.reminderStatus ?: ReminderStatus.NONE,
                 shareMeta = null
             )
             local.saveNoteWithShareMeta(localOnly, null)
@@ -286,6 +286,8 @@ class NetworkNoteRepository(
             timestamp = now,
             isFavorite = existing.isFavorite,
             aiSummary = existing.aiSummary,
+            reminderAt = existing.reminderAt,
+            reminderStatus = existing.reminderStatus,
             shareMeta = pendingMeta
         )
         local.saveNoteWithShareMeta(pendingNote, pendingMeta)

@@ -140,7 +140,6 @@ fun NoteDto.toEntity(
 @Dao
 interface NoteDao {
 
-    @Transaction
     @Query(
         """
         SELECT * FROM notes
@@ -155,21 +154,17 @@ interface NoteDao {
         isAscending: Boolean
     ): Flow<List<NoteWithShareMeta>>
 
-    @Transaction
     @Query("SELECT * FROM notes WHERE id = :id LIMIT 1")
     fun observeNoteById(id: String): Flow<NoteWithShareMeta?>
 
-    @Transaction
     @Query("SELECT * FROM notes WHERE id = :id LIMIT 1")
     suspend fun getNoteWithShareMetaById(id: String): NoteWithShareMeta?
 
-    @Transaction
-    @Query("SELECT * FROM notes WHERE id IN (SELECT note_owner_id FROM shared_note_meta)")
-    suspend fun getAllSharedNotes(): List<NoteWithShareMeta>
+    @Query("SELECT note_owner_id FROM shared_note_meta")
+    suspend fun getSharedNoteIds(): List<String>
 
-    @Transaction
-    @Query("SELECT * FROM notes WHERE id IN (SELECT note_owner_id FROM shared_note_meta WHERE sync_status != 'SYNCED')")
-    suspend fun getPendingSharedNotes(): List<NoteWithShareMeta>
+    @Query("SELECT note_owner_id FROM shared_note_meta WHERE sync_status != 'SYNCED'")
+    suspend fun getPendingSharedNoteIds(): List<String>
 
     @Query("SELECT * FROM notes WHERE reminder_status = 'SCHEDULED' AND reminder_at IS NOT NULL")
     suspend fun getScheduledReminderNotes(): List<NoteEntity>
@@ -189,6 +184,9 @@ interface NoteDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertShareMeta(meta: SharedNoteMetaEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertShareMetas(metas: List<SharedNoteMetaEntity>)
+
     @Query("DELETE FROM shared_note_meta WHERE note_owner_id = :noteId")
     suspend fun deleteShareMeta(noteId: String)
 
@@ -198,12 +196,10 @@ interface NoteDao {
     @Transaction
     suspend fun saveNoteWithShareMetaTransaction(
         note: NoteEntity,
-        shareMeta: SharedNoteMetaEntity?
+        shareMeta: SharedNoteMetaEntity
     ) {
         upsertNote(note)
-        if (shareMeta != null) {
-            upsertShareMeta(shareMeta)
-        }
+        upsertShareMeta(shareMeta)
     }
 
     @Transaction
@@ -213,7 +209,9 @@ interface NoteDao {
     ) {
         if (countNotes() == 0) {
             upsertNotes(notes)
-            shareMetas.forEach { upsertShareMeta(it) }
+            if (shareMetas.isNotEmpty()) {
+                upsertShareMetas(shareMetas)
+            }
         }
     }
 }
