@@ -1,13 +1,19 @@
 package com.brainpad.app
 
 import com.brainpad.app.data.NetworkNoteRepository
+import com.brainpad.app.data.local.InMemoryNoteLocalDataSource
+import com.brainpad.app.data.local.InMemorySettingsStorage
+import com.brainpad.app.data.local.StoredSettings
 import com.brainpad.app.data.network.LoadResult
 import com.brainpad.app.data.network.MemoryTokenProvider
 import com.brainpad.app.data.network.NetworkError
 import com.brainpad.app.data.network.NoteApiService
 import com.brainpad.app.data.network.RemoteNoteDataSource
 import com.brainpad.app.data.network.createHttpClient
+import com.brainpad.app.model.Note
 import com.brainpad.app.model.SearchParams
+import com.brainpad.app.model.SharedNoteMeta
+import com.brainpad.app.model.SyncStatus
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.api.createClientPlugin
@@ -16,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -24,11 +31,15 @@ import mockwebserver3.MockWebServer
 import okhttp3.Headers.Companion.headersOf
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.seconds
@@ -96,14 +107,19 @@ class NetworkNoteRepositoryTest {
 
     private fun repositoryFor(
         httpClient: HttpClient,
-        tokens: MemoryTokenProvider = MemoryTokenProvider("test-token")
+        tokens: MemoryTokenProvider = MemoryTokenProvider("test-token"),
+        local: InMemoryNoteLocalDataSource = InMemoryNoteLocalDataSource(),
+        settings: InMemorySettingsStorage = InMemorySettingsStorage(),
+        testClock: Clock = clock
     ): NetworkNoteRepository {
         val api = NoteApiService(httpClient)
-        val remote = RemoteNoteDataSource(api, clock)
+        val remote = RemoteNoteDataSource(api, testClock)
         return NetworkNoteRepository(
             remote = remote,
             tokenProvider = tokens,
-            useRemoteSearch = true
+            local = local,
+            settings = settings,
+            clock = testClock
         )
     }
 
@@ -262,5 +278,136 @@ class NetworkNoteRepositoryTest {
         server.takeRequest(1, TimeUnit.SECONDS)
         val secondRequest = requireNotNull(server.takeRequest(1, TimeUnit.SECONDS))
         assertEquals("page-2", secondRequest.url.queryParameter("cursor"))
+    }
+
+    @Test
+    fun worksOfflineWithPrepopulatedLocalDatabase() = runTest {
+        val localSource = InMemoryNoteLocalDataSource(
+            initialNotes = listOf(
+                Note(id = "local-1", title = "Room Database", content = "Offline first SSOT", timestamp = 100L),
+                Note(id = "local-2", title = "DataStore", content = "Preferences storage", timestamp = 200L)
+            )
+        )
+        val repo = repositoryFor(client, local = localSource)
+
+        val allNotes = repo.observeNotes(SearchParams(query = "", isAscending = false)).first()
+        assertEquals(listOf("local-2", "local-1"), allNotes.map { it.id })
+
+        val filtered = repo.observeNotes(SearchParams(query = "Room", isAscending = false)).first()
+        assertEquals("local-1", filtered.single().id)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun preservesLocalDataWhenServerReturnsErrorOnRefresh() = runTest {
+        val sharedNote = Note(
+            id = "shared-1",
+            title = "Cached Title",
+            content = "Cached Content",
+            timestamp = 500L,
+            shareMeta = SharedNoteMeta(
+                noteOwnerId = "shared-1",
+                deepLinkUrl = "brainpad://note/shared-1",
+                expiresAt = 999999L,
+                lastSyncedAt = 100L,
+                syncStatus = SyncStatus.SYNCED
+            )
+        )
+        val localSource = InMemoryNoteLocalDataSource(listOf(sharedNote))
+        val repo = repositoryFor(client, local = localSource)
+
+        server.enqueue(jsonResponse("""{"code":"SERVER_ERROR"}""", code = 500))
+        val refreshRes = repo.refreshSharedNotes()
+        assertEquals(LoadResult.Failure(NetworkError.Unavailable), refreshRes)
+
+        val currentNotes = repo.observeNotes(SearchParams(query = "", isAscending = false)).first()
+        assertEquals("Cached Title", currentNotes.single().title)
+    }
+
+    @Test
+    fun updatesLocalFlowAfterServerSyncOfSharedNote() = runTest {
+        val sharedNote = Note(
+            id = "shared-1",
+            title = "Old Local Title",
+            content = "Old Content",
+            timestamp = 500L,
+            isFavorite = true,
+            shareMeta = SharedNoteMeta(
+                noteOwnerId = "shared-1",
+                deepLinkUrl = "brainpad://note/shared-1",
+                expiresAt = 999999L,
+                lastSyncedAt = 100L,
+                syncStatus = SyncStatus.SYNCED
+            )
+        )
+        val localSource = InMemoryNoteLocalDataSource(listOf(sharedNote))
+        val repo = repositoryFor(client, local = localSource)
+
+        val updatedServerNoteJson = """
+            {
+                "id": "shared-1",
+                "note_title": "Updated From Server",
+                "content": "Fresh cloud content",
+                "timestamp": 1710999999000,
+                "is_favorite": false,
+                "expires_at": 1711600000000
+            }
+        """.trimIndent()
+        server.enqueue(jsonResponse(updatedServerNoteJson))
+
+        val refreshRes = repo.refreshSharedNotes()
+        assertTrue(refreshRes is LoadResult.Success)
+
+        val updated = repo.observeNotes(SearchParams(query = "", isAscending = false)).first().single()
+        assertEquals("Updated From Server", updated.title)
+        assertTrue(updated.isFavorite)
+        assertEquals(SyncStatus.SYNCED, updated.shareMeta?.syncStatus)
+    }
+
+    @Test
+    fun detectsStaleCacheByTtl() = runTest {
+        val baseTime = 1_710_000_000_000L
+        val fixedClock = Clock.fixed(Instant.ofEpochMilli(baseTime + 120_000L), ZoneOffset.UTC)
+        val settings = InMemorySettingsStorage(
+            StoredSettings(lastSyncTimestamp = baseTime)
+        )
+        val repo = repositoryFor(client, settings = settings, testClock = fixedClock)
+        assertTrue(repo.isCacheStale())
+
+        settings.saveLastSyncTimestamp(baseTime + 100_000L)
+        assertFalse(repo.isCacheStale())
+    }
+
+    @Test
+    fun queuesPendingShareOfflineAndSyncsWithoutDuplication() = runTest {
+        val note = Note(id = "note-offline", title = "Offline Share", content = "To be shared")
+        val localSource = InMemoryNoteLocalDataSource(listOf(note))
+        val repo = repositoryFor(client, local = localSource)
+
+        server.enqueue(jsonResponse("""{"code":"SERVER_ERROR"}""", code = 500))
+        val exportFailed = repo.exportNoteToServer("note-offline")
+        assertTrue(exportFailed is LoadResult.Failure)
+
+        val pendingNote = repo.observeNoteById("note-offline").first()
+        assertNotNull(pendingNote?.shareMeta)
+        assertEquals(SyncStatus.PENDING, pendingNote?.shareMeta?.syncStatus)
+
+        val createdJson = """
+            {
+                "id": "note-offline",
+                "note_title": "Offline Share",
+                "content": "To be shared",
+                "timestamp": 1710500000000,
+                "expires_at": 1711100000000
+            }
+        """.trimIndent()
+        server.enqueue(jsonResponse(createdJson, code = 201))
+
+        val syncRes = repo.syncPendingSharedNotes()
+        assertTrue(syncRes is LoadResult.Success)
+
+        val syncedNote = repo.observeNoteById("note-offline").first()
+        assertEquals(SyncStatus.SYNCED, syncedNote?.shareMeta?.syncStatus)
+        assertTrue(repo.observeNotes(SearchParams("", false)).first().size == 1)
     }
 }

@@ -21,6 +21,7 @@
     <string name="cd_search">Поиск заметок</string>
     <string name="cd_settings">Настройки</string>
     <string name="cd_sort">Сортировка заметок</string>
+    <string name="cd_refresh">Синхронизировать ссылки</string>
     <string name="cd_record_voice">Записать голосовую заметку</string>
     <string name="cd_add_note">Добавить заметку</string>
     <string name="cd_back">Назад</string>
@@ -89,4 +90,15 @@
     <string name="msg_added_to_favorites">Добавлено в избранное</string>
     <string name="msg_removed_from_favorites">Удалено из избранного</string>
     <string name="msg_note_exported">Заметка выгружена на сервер (ссылка активна 7 дней)</string>
+    <string name="msg_note_export_queued_offline">Офлайн: ссылка поставлена в очередь и выгрузится при появлении сети</string>
+    <string name="msg_sync_completed">Статус облачных ссылок синхронизирован с сервером</string>
+
+    <string name="stale_cache_banner">Статус ссылок может быть устаревшим (синхр.: %1$s)</string>
+    <string name="stale_cache_never_synced">Статус облачных ссылок ещё не проверялся</string>
+    <string name="refresh_action">Обновить</string>
+    <string name="sync_status_pending">Ожидает выгрузки</string>
+    <string name="sync_status_synced">По ссылке (7д)</string>
+    <string name="share_meta_section_title">Метаданные облачной ссылки</string>
+    <string name="share_meta_expires_at">Активна до: %1$s</string>
+    <string name="ai_summary_section_title">ИИ-структурирование</string>
 </resources>

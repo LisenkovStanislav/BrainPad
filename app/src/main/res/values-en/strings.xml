@@ -21,6 +21,7 @@
     <string name="cd_search">Search notes</string>
     <string name="cd_settings">Settings</string>
     <string name="cd_sort">Sort notes</string>
+    <string name="cd_refresh">Sync shared links</string>
     <string name="cd_record_voice">Record voice note</string>
     <string name="cd_add_note">Add note</string>
     <string name="cd_back">Navigate back</string>
@@ -89,4 +90,15 @@
     <string name="msg_added_to_favorites">Added to favorites</string>
     <string name="msg_removed_from_favorites">Removed from favorites</string>
     <string name="msg_note_exported">Note uploaded to server (link active for 7 days)</string>
+    <string name="msg_note_export_queued_offline">Offline: share link saved as pending and will upload when online</string>
+    <string name="msg_sync_completed">Shared links synchronized with server</string>
+
+    <string name="stale_cache_banner">Shared links status may be outdated (last sync: %1$s)</string>
+    <string name="stale_cache_never_synced">Shared links status not checked yet</string>
+    <string name="refresh_action">Refresh</string>
+    <string name="sync_status_pending">Pending upload</string>
+    <string name="sync_status_synced">Shared (7d)</string>
+    <string name="share_meta_section_title">Cloud Share Link Metadata</string>
+    <string name="share_meta_expires_at">Active until: %1$s</string>
+    <string name="ai_summary_section_title">AI Structured Summary</string>
 </resources>

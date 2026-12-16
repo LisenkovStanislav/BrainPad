@@ -11,6 +11,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MicNone
 import androidx.compose.material.icons.filled.Search
@@ -579,20 +581,71 @@ fun NoteCard(
 
                 Spacer(modifier = Modifier.width(AppSpacing.m))
 
-                Surface(
-                    shape = AppShapes.dateBadge,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
                 ) {
-                    Text(
-                        text = SimpleDateFormat("MMM d", locale).format(Date(note.timestamp)),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(
-                            horizontal = AppSpacing.m,
-                            vertical = AppSpacing.xs
+                    val shareMeta = note.shareMeta
+                    if (shareMeta != null) {
+                        val isPending = shareMeta.syncStatus != SyncStatus.SYNCED
+                        Surface(
+                            shape = AppShapes.dateBadge,
+                            color = if (isPending) {
+                                MaterialTheme.colorScheme.tertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(
+                                    horizontal = AppSpacing.s,
+                                    vertical = AppSpacing.xs
+                                ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                            ) {
+                                Icon(
+                                    imageVector = if (isPending) Icons.Default.CloudOff else Icons.Default.CloudDone,
+                                    contentDescription = null,
+                                    tint = if (isPending) {
+                                        MaterialTheme.colorScheme.onTertiaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    },
+                                    modifier = Modifier.size(AppSizes.iconSmall)
+                                )
+                                Text(
+                                    text = if (isPending) {
+                                        stringResource(R.string.sync_status_pending)
+                                    } else {
+                                        stringResource(R.string.sync_status_synced)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isPending) {
+                                        MaterialTheme.colorScheme.onTertiaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = AppShapes.dateBadge,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Text(
+                            text = SimpleDateFormat("MMM d", locale).format(Date(note.timestamp)),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(
+                                horizontal = AppSpacing.m,
+                                vertical = AppSpacing.xs
+                            )
                         )
-                    )
+                    }
                 }
             }
 
@@ -616,7 +669,18 @@ private fun NotesListScreenContentPreview() {
                 result = NotesResult.Content(
                     notes = listOf(
                         Note(id = "1", title = "Design sync", content = "Simplify onboarding to three steps.", isFavorite = true),
-                        Note(id = "2", title = "Weekend reset", content = "Pick up coffee beans, repot the monstera.")
+                        Note(
+                            id = "2",
+                            title = "Weekend reset",
+                            content = "Pick up coffee beans, repot the monstera.",
+                            shareMeta = SharedNoteMeta(
+                                noteOwnerId = "2",
+                                deepLinkUrl = "brainpad://note/2",
+                                expiresAt = System.currentTimeMillis() + 600000L,
+                                lastSyncedAt = System.currentTimeMillis(),
+                                syncStatus = SyncStatus.PENDING
+                            )
+                        )
                     )
                 )
             ),
