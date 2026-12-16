@@ -8,6 +8,15 @@ enum class SyncStatus {
     FAILED
 }
 
+enum class ReminderStatus {
+    NONE,
+    SCHEDULED,
+    RUNNING,
+    COMPLETED,
+    FAILED,
+    CANCELLED
+}
+
 data class SharedNoteMeta(
     val noteOwnerId: String,
     val deepLinkUrl: String,
@@ -23,6 +32,9 @@ data class Note(
     val timestamp: Long = System.currentTimeMillis(),
     val isFavorite: Boolean = false,
     val aiSummary: String? = null,
+    val reminderAt: Long? = null,
+    val reminderStatus: ReminderStatus = ReminderStatus.NONE,
+    val reminderProgress: Int = 0,
     val shareMeta: SharedNoteMeta? = null
 )
 

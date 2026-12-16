@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.brainpad.app.R
+import com.brainpad.app.background.NoteReminderScheduler
 import com.brainpad.app.data.NetworkNoteRepository
 import com.brainpad.app.data.NoteRepository
 import com.brainpad.app.data.network.LoadResult
@@ -12,12 +13,13 @@ import com.brainpad.app.data.network.NetworkError
 import com.brainpad.app.data.network.userMessageRes
 import com.brainpad.app.model.AppColorPalette
 import com.brainpad.app.model.AppThemeMode
-import com.brainpad.app.model.Note
 import com.brainpad.app.model.NotesAction
 import com.brainpad.app.model.NotesResult
 import com.brainpad.app.model.NotesUiState
+import com.brainpad.app.model.ReminderStatus
 import com.brainpad.app.model.SearchParams
 import com.brainpad.app.model.SyncStatus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
@@ -54,6 +57,7 @@ class NotesView(
     }
 
     private val repository: NoteRepository = NetworkNoteRepository.createDefault(application)
+    private val reminderScheduler = NoteReminderScheduler(application)
     private val timeSource: TimeSource = TimeSource.Monotonic
 
     val query: StateFlow<String> = savedStateHandle.getStateFlow(KEY_SEARCH_QUERY, "")
@@ -82,7 +86,9 @@ class NotesView(
 
     init {
         viewModelScope.launch {
-            repository.ensureInitialNotesSeeded()
+            withContext(Dispatchers.IO) {
+                repository.ensureInitialNotesSeeded()
+            }
             observeSettingsFromDataStore()
             observeRoomNotes()
         }
@@ -190,7 +196,10 @@ class NotesView(
 
         refreshJob = viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true) }
-            when (val res = repository.refreshSingleNoteFromServer(targetId)) {
+            val res = withContext(Dispatchers.IO) {
+                repository.refreshSingleNoteFromServer(targetId)
+            }
+            when (res) {
                 is LoadResult.Success -> {
                     retryNotBefore = null
                     _uiState.update {
@@ -238,6 +247,8 @@ class NotesView(
             is NotesAction.ClearError -> clearNotFoundError()
             is NotesAction.MessageShown -> clearUserMessage()
             is NotesAction.ToggleFavorite -> toggleFavorite(action.noteId)
+            is NotesAction.ScheduleReminder -> scheduleReminder(action.noteId, action.triggerAtMillis)
+            is NotesAction.CancelReminder -> cancelReminder(action.noteId)
             is NotesAction.ChangeThemeMode -> changeThemeMode(action.mode)
             is NotesAction.ChangeColorPalette -> changeColorPalette(action.palette)
             is NotesAction.SearchQueryChanged -> onSearchQueryChanged(action.query)
@@ -248,10 +259,75 @@ class NotesView(
         }
     }
 
+    private fun scheduleReminder(noteId: String, triggerAtMillis: Long) {
+        if (triggerAtMillis <= System.currentTimeMillis()) {
+            _uiState.update { it.copy(userMessageRes = R.string.msg_reminder_time_in_past) }
+            return
+        }
+
+        viewModelScope.launch {
+            val current = _uiState.value.activeNote?.takeIf { it.id == noteId }
+                ?: withContext(Dispatchers.IO) {
+                    (repository.getNoteById(noteId) as? LoadResult.Success)?.value
+                }
+                ?: return@launch
+
+            withContext(Dispatchers.IO) {
+                repository.saveNote(current.id, current.title, current.content)
+            }
+
+            val usedExact = withContext(Dispatchers.IO) {
+                reminderScheduler.scheduleReminder(
+                    noteId = noteId,
+                    noteTitle = current.title,
+                    noteContent = current.content,
+                    triggerAtMillis = triggerAtMillis
+                )
+            }
+            _uiState.update { state ->
+                val updatedNote = state.activeNote?.takeIf { it.id == noteId }?.copy(
+                    reminderAt = triggerAtMillis,
+                    reminderStatus = ReminderStatus.SCHEDULED
+                ) ?: state.activeNote
+                state.copy(
+                    activeNote = updatedNote,
+                    userMessageRes = if (usedExact) {
+                        R.string.msg_reminder_scheduled_exact
+                    } else {
+                        R.string.msg_reminder_scheduled_inexact
+                    }
+                )
+            }
+        }
+    }
+
+    private fun cancelReminder(noteId: String) {
+        viewModelScope.launch {
+            val current = _uiState.value.activeNote
+            withContext(Dispatchers.IO) {
+                reminderScheduler.cancelReminder(
+                    noteId = noteId,
+                    noteTitle = current?.title.orEmpty(),
+                    noteContent = current?.content.orEmpty()
+                )
+            }
+            _uiState.update { state ->
+                val updatedNote = state.activeNote?.takeIf { it.id == noteId }?.copy(
+                    reminderAt = null,
+                    reminderStatus = ReminderStatus.NONE
+                ) ?: state.activeNote
+                state.copy(
+                    activeNote = updatedNote,
+                    userMessageRes = R.string.msg_reminder_cancelled
+                )
+            }
+        }
+    }
+
     fun setOnlineStatus(isOnline: Boolean) {
         repository.setNetworkAvailable(isOnline)
         if (isOnline) {
-            viewModelScope.launch {
+            viewModelScope.launch(Dispatchers.IO) {
                 repository.syncPendingSharedNotes()
             }
         }
@@ -277,25 +353,25 @@ class NotesView(
         openNoteJob?.cancel()
 
         if (!forceRemote) {
-            val cached = (_uiState.value.result as? NotesResult.Content)?.notes?.find { it.id == id }
-                ?: repository.getNoteByIdSync(id)
-
-            if (cached != null) {
+            val inList = (_uiState.value.result as? NotesResult.Content)?.notes?.find { it.id == id }
+            if (inList != null) {
                 savedStateHandle[KEY_ERROR_NOTE_ID] = null
-                savedStateHandle[KEY_ACTIVE_NOTE_ID] = cached.id
+                savedStateHandle[KEY_ACTIVE_NOTE_ID] = inList.id
                 viewModelScope.launch {
-                    val stale = repository.isNoteCacheStale(cached.id)
+                    val stale = withContext(Dispatchers.IO) {
+                        repository.isNoteCacheStale(inList.id)
+                    }
                     _uiState.update {
                         it.copy(
-                            activeNote = cached,
+                            activeNote = inList,
                             isDetailLoading = false,
                             detailError = null,
                             isCacheStale = stale,
-                            lastSyncTimestamp = cached.shareMeta?.lastSyncedAt ?: it.lastSyncTimestamp
+                            lastSyncTimestamp = inList.shareMeta?.lastSyncedAt ?: it.lastSyncTimestamp
                         )
                     }
-                    if (cached.shareMeta != null) {
-                        refreshActiveNote(noteId = cached.id, isManual = false)
+                    if (inList.shareMeta != null) {
+                        refreshActiveNote(noteId = inList.id, isManual = false)
                     }
                 }
                 return
@@ -311,18 +387,27 @@ class NotesView(
                     detailError = null
                 )
             }
-            when (val res = repository.getNoteById(id, forceRemote = forceRemote)) {
+            val res = withContext(Dispatchers.IO) {
+                repository.getNoteById(id, forceRemote = forceRemote)
+            }
+            when (res) {
                 is LoadResult.Success -> {
                     savedStateHandle[KEY_ERROR_NOTE_ID] = null
                     savedStateHandle[KEY_ACTIVE_NOTE_ID] = res.value.id
+                    val stale = withContext(Dispatchers.IO) {
+                        repository.isNoteCacheStale(res.value.id)
+                    }
                     _uiState.update {
                         it.copy(
                             activeNote = res.value,
                             isDetailLoading = false,
                             detailError = null,
-                            isCacheStale = false,
+                            isCacheStale = stale,
                             lastSyncTimestamp = res.value.shareMeta?.lastSyncedAt ?: it.lastSyncTimestamp
                         )
+                    }
+                    if (!forceRemote && res.value.shareMeta != null) {
+                        refreshActiveNote(noteId = res.value.id, isManual = false)
                     }
                 }
                 is LoadResult.Failure -> {
@@ -341,7 +426,10 @@ class NotesView(
 
     fun saveNote(id: String, title: String, content: String) {
         viewModelScope.launch {
-            when (val res = repository.saveNote(id, title, content)) {
+            val res = withContext(Dispatchers.IO) {
+                repository.saveNote(id, title, content)
+            }
+            when (res) {
                 is LoadResult.Success -> {
                     val savedNote = res.value
                     val isPending = savedNote.shareMeta?.syncStatus == SyncStatus.PENDING
@@ -404,7 +492,7 @@ class NotesView(
         val newSortAsc = !isAscendingSort.value
         isAscendingSort.value = newSortAsc
         savedStateHandle[KEY_SORT_ASC] = newSortAsc
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.updateSortOrder(newSortAsc)
         }
         _uiState.update {
@@ -419,14 +507,12 @@ class NotesView(
         _uiState.update { it.copy(userMessageRes = null) }
     }
 
-    fun getNoteById(id: String): Note? {
-        return _uiState.value.activeNote?.takeIf { it.id == id }
-            ?: repository.getNoteByIdSync(id)
-    }
-
     fun exportNoteForSharing(noteId: String, onExportSuccess: (String) -> Unit) {
         viewModelScope.launch {
-            when (val res = repository.exportNoteToServer(noteId)) {
+            val res = withContext(Dispatchers.IO) {
+                repository.exportNoteToServer(noteId)
+            }
+            when (res) {
                 is LoadResult.Success -> {
                     _uiState.update {
                         it.copy(
@@ -439,7 +525,9 @@ class NotesView(
                     onExportSuccess(res.value.id)
                 }
                 is LoadResult.Failure -> {
-                    val updatedLocal = repository.getNoteByIdSync(noteId)
+                    val updatedLocal = withContext(Dispatchers.IO) {
+                        (repository.getNoteById(noteId) as? LoadResult.Success)?.value
+                    }
                     _uiState.update {
                         it.copy(
                             activeNote = if (it.activeNote?.id == noteId && updatedLocal != null) updatedLocal else it.activeNote,
@@ -454,7 +542,10 @@ class NotesView(
 
     private fun toggleFavorite(id: String) {
         viewModelScope.launch {
-            when (val res = repository.toggleFavorite(id)) {
+            val res = withContext(Dispatchers.IO) {
+                repository.toggleFavorite(id)
+            }
+            when (res) {
                 is LoadResult.Success -> {
                     val updated = res.value
                     _uiState.update { current ->
@@ -478,7 +569,7 @@ class NotesView(
     private fun changeThemeMode(mode: AppThemeMode) {
         savedStateHandle[KEY_THEME_MODE] = mode.name
         _uiState.update { it.copy(themeMode = mode) }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.updateThemeMode(mode)
         }
     }
@@ -486,7 +577,7 @@ class NotesView(
     private fun changeColorPalette(palette: AppColorPalette) {
         savedStateHandle[KEY_COLOR_PALETTE] = palette.name
         _uiState.update { it.copy(colorPalette = palette) }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.updateColorPalette(palette)
         }
     }

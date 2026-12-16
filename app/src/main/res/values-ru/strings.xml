@@ -101,4 +101,21 @@
     <string name="share_meta_section_title">Метаданные облачной ссылки</string>
     <string name="share_meta_expires_at">Активна до: %1$s</string>
     <string name="ai_summary_section_title">ИИ-структурирование</string>
+
+    <string name="reminder_channel_name">Напоминания о заметках</string>
+    <string name="reminder_channel_description">Уведомления о запланированных напоминаниях по заметкам</string>
+    <string name="reminder_notification_default_text">Нажмите, чтобы открыть заметку в BrainPad</string>
+    <string name="reminder_section_title">Напоминание о заметке</string>
+    <string name="reminder_select_date_time">Установить дату и время напоминания</string>
+    <string name="reminder_choose_button">Выбрать</string>
+    <string name="reminder_pick_time_title">Выберите время</string>
+    <string name="reminder_next_action">Далее</string>
+    <string name="reminder_confirm_action">Сохранить</string>
+    <string name="reminder_status_scheduled">Напоминание: %1$s</string>
+    <string name="reminder_status_completed">Сработало: %1$s</string>
+    <string name="reminder_cancel_action">Отменить</string>
+    <string name="msg_reminder_scheduled_exact">Напоминание установлено</string>
+    <string name="msg_reminder_scheduled_inexact">Напоминание установлено (неточный режим)</string>
+    <string name="msg_reminder_cancelled">Напоминание удалено</string>
+    <string name="msg_reminder_time_in_past">Выберите время в будущем</string>
 </resources>

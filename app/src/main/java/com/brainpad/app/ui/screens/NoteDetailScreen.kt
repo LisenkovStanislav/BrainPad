@@ -1,5 +1,9 @@
 package com.brainpad.app.ui.screens
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -7,7 +11,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Edit
@@ -17,23 +23,29 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import com.brainpad.app.R
+import com.brainpad.app.background.ReminderNotificationHelper
 import com.brainpad.app.data.network.NetworkError
 import com.brainpad.app.model.Note
+import com.brainpad.app.model.ReminderStatus
 import com.brainpad.app.model.SyncStatus
 import com.brainpad.app.ui.theme.AppShapes
 import com.brainpad.app.ui.theme.AppSizes
 import com.brainpad.app.ui.theme.AppSpacing
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
+import java.util.TimeZone
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,8 +61,29 @@ fun NoteDetailScreen(
     onRefreshClick: () -> Unit = {},
     onEditClick: (String) -> Unit,
     onShareClick: (String) -> Unit,
-    onToggleFavoriteClick: (String) -> Unit = {}
+    onToggleFavoriteClick: (String) -> Unit = {},
+    onScheduleReminderClick: (noteId: String, triggerAtMillis: Long) -> Unit = { _, _ -> },
+    onCancelReminderClick: (noteId: String) -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = {}
+    )
+
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var showTimePicker by rememberSaveable { mutableStateOf(false) }
+    var selectedDateUtcMillis by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    val openReminderPicker = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !ReminderNotificationHelper.canPostNotifications(context)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        showDatePicker = true
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),
         topBar = {
@@ -161,7 +194,7 @@ fun NoteDetailScreen(
                         val bannerText = if (shareMeta?.syncStatus == SyncStatus.PENDING) {
                             stringResource(R.string.msg_note_export_queued_offline)
                         } else if (lastSynced != null) {
-                            val formattedTime = SimpleDateFormat("HH:mm:ss", locale).format(Date(lastSynced))
+                            val formattedTime = SimpleDateFormat("HH:mm", locale).format(Date(lastSynced))
                             stringResource(R.string.stale_cache_banner, formattedTime)
                         } else {
                             stringResource(R.string.stale_cache_never_synced)
@@ -282,6 +315,84 @@ fun NoteDetailScreen(
                         }
                     }
 
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Text(
+                        text = stringResource(R.string.reminder_section_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+
+                    Surface(
+                        shape = AppShapes.card,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppShapes.card)
+                            .clickable(
+                                role = Role.Button,
+                                onClick = openReminderPicker
+                            )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(AppSpacing.xl),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            val formattedReminderDateTime = note.reminderAt?.let {
+                                SimpleDateFormat("dd MMM yyyy, HH:mm", locale).format(Date(it))
+                            }.orEmpty()
+
+                            val statusText = when {
+                                note.reminderAt != null && note.reminderStatus == ReminderStatus.SCHEDULED ->
+                                    stringResource(R.string.reminder_status_scheduled, formattedReminderDateTime)
+                                note.reminderAt != null && note.reminderStatus == ReminderStatus.COMPLETED ->
+                                    stringResource(R.string.reminder_status_completed, formattedReminderDateTime)
+                                else -> stringResource(R.string.reminder_select_date_time)
+                            }
+
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AppSpacing.m)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Alarm,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(AppSizes.iconMedium)
+                                )
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+
+                            if (note.reminderAt != null && note.reminderStatus == ReminderStatus.SCHEDULED) {
+                                IconButton(onClick = { onCancelReminderClick(note.id) }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.reminder_cancel_action),
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            } else {
+                                TextButton(onClick = openReminderPicker) {
+                                    Text(
+                                        text = stringResource(R.string.reminder_choose_button),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if (shareMeta != null) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Text(
@@ -337,6 +448,86 @@ fun NoteDetailScreen(
                             }
                         }
                     }
+                }
+
+                if (showDatePicker) {
+                    val initialDateMillis = note.reminderAt ?: System.currentTimeMillis()
+                    val datePickerState = rememberDatePickerState(
+                        initialSelectedDateMillis = initialDateMillis
+                    )
+
+                    DatePickerDialog(
+                        onDismissRequest = { showDatePicker = false },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    selectedDateUtcMillis = datePickerState.selectedDateMillis ?: System.currentTimeMillis()
+                                    showDatePicker = false
+                                    showTimePicker = true
+                                }
+                            ) {
+                                Text(stringResource(R.string.reminder_next_action))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showDatePicker = false }) {
+                                Text(stringResource(R.string.reminder_cancel_action))
+                            }
+                        }
+                    ) {
+                        DatePicker(state = datePickerState)
+                    }
+                }
+
+                if (showTimePicker) {
+                    val initialCal = Calendar.getInstance().apply {
+                        timeInMillis = note.reminderAt ?: (System.currentTimeMillis() + 60_000L)
+                    }
+                    val timePickerState = rememberTimePickerState(
+                        initialHour = initialCal.get(Calendar.HOUR_OF_DAY),
+                        initialMinute = initialCal.get(Calendar.MINUTE),
+                        is24Hour = true
+                    )
+
+                    AlertDialog(
+                        onDismissRequest = { showTimePicker = false },
+                        title = { Text(stringResource(R.string.reminder_pick_time_title)) },
+                        text = {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                TimePicker(state = timePickerState)
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                                        timeInMillis = selectedDateUtcMillis ?: System.currentTimeMillis()
+                                    }
+                                    val targetLocalCal = Calendar.getInstance().apply {
+                                        set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
+                                        set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
+                                        set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
+                                        set(Calendar.HOUR_OF_DAY, timePickerState.hour)
+                                        set(Calendar.MINUTE, timePickerState.minute)
+                                        set(Calendar.SECOND, 0)
+                                        set(Calendar.MILLISECOND, 0)
+                                    }
+                                    showTimePicker = false
+                                    onScheduleReminderClick(note.id, targetLocalCal.timeInMillis)
+                                }
+                            ) {
+                                Text(stringResource(R.string.reminder_confirm_action))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showTimePicker = false }) {
+                                Text(stringResource(R.string.reminder_cancel_action))
+                            }
+                        }
+                    )
                 }
             }
         }
