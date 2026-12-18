@@ -1,20 +1,10 @@
 package com.brainpad.app.model
 
 import androidx.annotation.StringRes
-import com.brainpad.app.data.network.NetworkError
-
-enum class AppThemeMode {
-    SYSTEM, LIGHT, DARK
-}
-
-enum class AppColorPalette {
-    DYNAMIC, DEFAULT, MONOCHROME
-}
-
-data class SearchParams(
-    val query: String,
-    val isAscending: Boolean
-)
+import com.brainpad.core.model.AppColorPalette
+import com.brainpad.core.model.AppThemeMode
+import com.brainpad.core.model.NetworkError
+import com.brainpad.core.model.Note
 
 data class NotesUiState(
     val query: String = "",

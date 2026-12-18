@@ -1,7 +1,7 @@
 package com.brainpad.app.data.network
 
-import com.brainpad.app.model.Note
-import com.brainpad.app.model.NotePage
+import com.brainpad.core.model.Note
+import com.brainpad.core.model.NotePage
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 

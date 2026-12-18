@@ -1,0 +1,11 @@
+<resources>
+    <string name="feature_settings_title">Settings</string>
+    <string name="feature_settings_theme_section">Theme mode</string>
+    <string name="feature_theme_system">System default</string>
+    <string name="feature_theme_light">Light</string>
+    <string name="feature_theme_dark">Dark</string>
+    <string name="feature_settings_palette_section">Color palette</string>
+    <string name="feature_palette_dynamic">Dynamic (Material You)</string>
+    <string name="feature_palette_default">Default</string>
+    <string name="feature_palette_monochrome">Black &amp; White</string>
+</resources>

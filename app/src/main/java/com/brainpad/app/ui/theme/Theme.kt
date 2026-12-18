@@ -10,8 +10,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import com.brainpad.app.model.AppColorPalette
-import com.brainpad.app.model.AppThemeMode
+import com.brainpad.core.model.AppColorPalette
+import com.brainpad.core.model.AppThemeMode
 
 private val DefaultDarkColorScheme = darkColorScheme(
     primary = Purple80,

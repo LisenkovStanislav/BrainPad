@@ -21,10 +21,10 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.brainpad.app.data.network.NoteDto
-import com.brainpad.app.model.Note
-import com.brainpad.app.model.ReminderStatus
-import com.brainpad.app.model.SharedNoteMeta
-import com.brainpad.app.model.SyncStatus
+import com.brainpad.core.model.Note
+import com.brainpad.core.model.ReminderStatus
+import com.brainpad.core.model.SharedNoteMeta
+import com.brainpad.core.model.SyncStatus
 import kotlinx.coroutines.flow.Flow
 
 class SyncStatusConverter {

@@ -35,10 +35,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import com.brainpad.app.R
 import com.brainpad.app.background.ReminderNotificationHelper
-import com.brainpad.app.data.network.NetworkError
-import com.brainpad.app.model.Note
-import com.brainpad.app.model.ReminderStatus
-import com.brainpad.app.model.SyncStatus
+import com.brainpad.core.model.NetworkError
+import com.brainpad.core.model.Note
+import com.brainpad.core.model.ReminderStatus
+import com.brainpad.core.model.SyncStatus
 import com.brainpad.app.ui.theme.AppShapes
 import com.brainpad.app.ui.theme.AppSizes
 import com.brainpad.app.ui.theme.AppSpacing
@@ -46,6 +46,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.TimeZone
+import com.brainpad.core.model.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -279,7 +280,8 @@ fun NoteDetailScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
 
-                    if (!note.aiSummary.isNullOrBlank()) {
+                    val aiSummary = note.aiSummary
+                    if (!aiSummary.isNullOrBlank()) {
                         Surface(
                             shape = AppShapes.card,
                             color = MaterialTheme.colorScheme.primaryContainer,
@@ -307,7 +309,7 @@ fun NoteDetailScreen(
                                     )
                                 }
                                 Text(
-                                    text = note.aiSummary,
+                                    text = aiSummary,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
