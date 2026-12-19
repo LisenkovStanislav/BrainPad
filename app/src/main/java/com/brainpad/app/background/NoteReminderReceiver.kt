@@ -3,15 +3,20 @@ package com.brainpad.app.background
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
+@AndroidEntryPoint
 class NoteReminderReceiver : BroadcastReceiver() {
+
+    @Inject
+    lateinit var scheduler: NoteReminderScheduler
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
-        val scheduler = NoteReminderScheduler(context.applicationContext)
 
         when (action) {
             ReminderNotificationHelper.ACTION_SHOW_REMINDER -> {
