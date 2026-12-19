@@ -42,6 +42,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import com.brainpad.app.domain.DeleteNoteUseCase
 
 @HiltViewModel
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
@@ -51,7 +52,8 @@ class NotesView @Inject constructor(
     private val observeNotesUseCase: ObserveNotesUseCase,
     private val saveNoteUseCase: SaveNoteUseCase,
     private val scheduleNoteReminderUseCase: ScheduleNoteReminderUseCase,
-    private val reminderScheduler: NoteReminderScheduler
+    private val reminderScheduler: NoteReminderScheduler,
+    private val deleteNoteUseCase: DeleteNoteUseCase
 ) : ViewModel() {
 
     companion object {
@@ -262,6 +264,28 @@ class NotesView @Inject constructor(
             is NotesAction.RefreshSharedNotes -> refreshActiveNote(isManual = true)
             is NotesAction.RetrySearch -> clearNotFoundError()
             is NotesAction.ReauthorizeAndRetry -> onReauthorizeAndRetry()
+            is NotesAction.DeleteNote -> deleteNote(action.noteId)
+        }
+    }
+
+    private fun deleteNote(id: String) {
+        openNoteJob?.cancel()
+        refreshJob?.cancel()
+        savedStateHandle[KEY_ACTIVE_NOTE_ID] = null
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                deleteNoteUseCase(id)
+            }
+            _uiState.update {
+                it.copy(
+                    activeNote = if (it.activeNote?.id == id) null else it.activeNote,
+                    isDetailLoading = false,
+                    isRefreshing = false,
+                    isCacheStale = false,
+                    detailError = null,
+                    userMessageRes = R.string.note_deleted_message
+                )
+            }
         }
     }
 

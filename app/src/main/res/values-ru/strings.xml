@@ -118,4 +118,33 @@
     <string name="msg_reminder_scheduled_inexact">Напоминание установлено (неточный режим)</string>
     <string name="msg_reminder_cancelled">Напоминание удалено</string>
     <string name="msg_reminder_time_in_past">Выберите время в будущем</string>
+
+    <string name="mic_rationale_title">Нужен доступ к микрофону</string>
+    <string name="mic_rationale_message">BrainPad запрашивает доступ к микрофону для локальной записи голосовых заметок на вашем устройстве. Вы также можете создать текстовую заметку вручную.</string>
+    <string name="mic_rationale_continue">Продолжить</string>
+    <string name="mic_fallback_text_note">Ввести текстом</string>
+    <string name="mic_settings_title">Доступ к микрофону отключён</string>
+    <string name="mic_settings_message">Вы запретили доступ к микрофону. Включите разрешение в настройках приложения для записи голоса или создайте текстовую заметку вручную.</string>
+    <string name="mic_open_settings">Открыть настройки</string>
+    <string name="mic_settings_unavailable">Не удалось открыть настройки приложения</string>
+    <string name="mic_permission_denied_snackbar">Доступ к микрофону отклонён. Вы по-прежнему можете создавать текстовые заметки.</string>
+    <string name="mic_unavailable_title">Микрофон недоступен</string>
+    <string name="mic_unavailable_message">На этом устройстве нет микрофона. Вы можете создать обычную текстовую заметку вручную.</string>
+    <string name="voice_recorder_title">Голосовая заметка</string>
+    <string name="voice_recorder_listening">Идёт локальная запись звука…</string>
+    <string name="voice_recorder_paused">Запись на паузе</string>
+    <string name="voice_recorder_stop_save">Сохранить</string>
+    <string name="voice_recorder_error">Не удалось выполнить запись звука на этом устройстве</string>
+    <string name="cd_pause_recording">Пауза записи</string>
+    <string name="cd_resume_recording">Продолжить запись</string>
+    <string name="voice_note_default_title">Голосовая заметка</string>
+    <string name="voice_note_saved_content">Голосовая запись сохранена локально (%1$d сек).\nФайл: files/audio/%2$s</string>
+    <string name="voice_player_title">Аудиозапись</string>
+    <string name="cd_play_audio">Воспроизвести аудио</string>
+    <string name="cd_pause_audio">Пауза аудио</string>
+    <string name="cd_delete_note">Удалить заметку</string>
+    <string name="delete_note_title">Удалить заметку?</string>
+    <string name="delete_note_message">Заметка и привязанная к ней локальная аудиозапись будут удалены безвозвратно.</string>
+    <string name="delete_note_confirm">Удалить</string>
+    <string name="note_deleted_message">Заметка удалена</string>
 </resources>

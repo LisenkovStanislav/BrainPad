@@ -64,6 +64,8 @@ interface NoteRepository {
 
     fun refreshAuthToken()
     fun setNetworkAvailable(available: Boolean)
+
+    suspend fun deleteNote(id: String)
 }
 
 @Singleton
@@ -401,6 +403,10 @@ class NetworkNoteRepository @Inject constructor(
             else -> throw error
         }
         return LoadResult.Failure(failure)
+    }
+
+    override suspend fun deleteNote(id: String) {
+        local.deleteNoteById(id)
     }
 
     private fun seedInitialLocalNotes(nowMillis: Long): List<Note> {

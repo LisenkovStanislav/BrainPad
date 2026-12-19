@@ -193,6 +193,9 @@ interface NoteDao {
     @Query("UPDATE shared_note_meta SET sync_status = :status, last_synced_at = :syncedAt WHERE note_owner_id = :noteId")
     suspend fun updateShareSyncStatus(noteId: String, status: SyncStatus, syncedAt: Long)
 
+    @Query("DELETE FROM notes WHERE id = :id")
+    suspend fun deleteNoteById(id: String)
+
     @Transaction
     suspend fun saveNoteWithShareMetaTransaction(
         note: NoteEntity,

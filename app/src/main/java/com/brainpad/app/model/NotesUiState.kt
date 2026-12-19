@@ -44,6 +44,7 @@ sealed interface NotesAction {
     data class ChangeThemeMode(val mode: AppThemeMode) : NotesAction
     data class ChangeColorPalette(val palette: AppColorPalette) : NotesAction
     data class SearchQueryChanged(val query: String) : NotesAction
+    data class DeleteNote(val noteId: String) : NotesAction
     data object LoadMore : NotesAction
     data object RefreshSharedNotes : NotesAction
     data object RetrySearch : NotesAction
