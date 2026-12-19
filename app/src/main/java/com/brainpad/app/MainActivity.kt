@@ -15,14 +15,15 @@ import androidx.compose.runtime.setValue
 import com.brainpad.app.navigation.BrainPadApp
 import com.brainpad.app.ui.theme.BrainPadTheme
 import com.brainpad.app.viewmodel.NotesView
+import dagger.hilt.android.AndroidEntryPoint
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    private val viewModel: NotesView by viewModels()
 
     companion object {
         private const val TAG = "BrainPad_Lifecycle"
     }
-
-    private val viewModel: NotesView by viewModels()
 
     private var pendingDeepLinkNoteId by mutableStateOf<String?>(null)
 

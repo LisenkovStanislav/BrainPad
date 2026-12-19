@@ -1,36 +1,26 @@
 package com.brainpad.app.data
 
-import android.content.Context
-import com.brainpad.app.data.local.BrainPadDatabase
-import com.brainpad.app.data.local.InMemoryNoteLocalDataSource
-import com.brainpad.app.data.local.InMemorySettingsStorage
 import com.brainpad.app.data.local.NoteLocalDataSource
-import com.brainpad.app.data.local.PreferencesSettingsStorage
-import com.brainpad.app.data.local.RoomNoteLocalDataSource
-import com.brainpad.app.data.local.SettingsStorage
-import com.brainpad.app.data.local.StoredSettings
-import com.brainpad.app.data.local.brainPadDataStore
 import com.brainpad.app.data.network.ApiFailure
 import com.brainpad.app.data.network.CreateNoteDto
 import com.brainpad.app.data.network.InvalidPayloadException
-import com.brainpad.app.data.network.LoadResult
 import com.brainpad.app.data.network.LocalMockServer
 import com.brainpad.app.data.network.MemoryTokenProvider
-import com.brainpad.app.data.network.NetworkError
-import com.brainpad.app.data.network.NoteApiService
 import com.brainpad.app.data.network.RemoteNoteDataSource
-import com.brainpad.app.data.network.createHttpClient
 import com.brainpad.app.data.network.toDomain
-import com.brainpad.app.model.AppColorPalette
-import com.brainpad.app.model.AppThemeMode
-import com.brainpad.app.model.Note
-import com.brainpad.app.model.NotePage
-import com.brainpad.app.model.ReminderStatus
-import com.brainpad.app.model.SearchParams
-import com.brainpad.app.model.SharedNoteMeta
-import com.brainpad.app.model.SyncStatus
+import com.brainpad.core.model.AppColorPalette
+import com.brainpad.core.model.AppThemeMode
+import com.brainpad.core.model.LoadResult
+import com.brainpad.core.model.NetworkError
+import com.brainpad.core.model.Note
+import com.brainpad.core.model.NotePage
+import com.brainpad.core.model.ReminderStatus
+import com.brainpad.core.model.SearchParams
+import com.brainpad.core.model.SharedNoteMeta
+import com.brainpad.core.model.StoredSettings
+import com.brainpad.core.model.SyncStatus
+import com.brainpad.feature.settings.data.SettingsRepository
 import io.ktor.client.call.NoTransformationFoundException
-import io.ktor.http.Url
 import io.ktor.serialization.ContentConvertException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -41,6 +31,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerializationException
 import java.io.IOException
 import java.time.Clock
+import javax.inject.Inject
+import javax.inject.Singleton
 
 interface NoteRepository {
     val settingsFlow: Flow<StoredSettings>
@@ -61,6 +53,7 @@ interface NoteRepository {
     ): LoadResult<NotePage>
 
     suspend fun getNoteById(id: String, forceRemote: Boolean = false): LoadResult<Note>
+    suspend fun getLocalNoteById(id: String): Note?
     suspend fun saveNote(id: String, title: String, content: String): LoadResult<Note>
     suspend fun toggleFavorite(id: String): LoadResult<Note>
     suspend fun exportNoteToServer(id: String): LoadResult<Note>
@@ -73,17 +66,19 @@ interface NoteRepository {
     fun setNetworkAvailable(available: Boolean)
 }
 
-class NetworkNoteRepository(
+@Singleton
+class NetworkNoteRepository @Inject constructor(
     private val remote: RemoteNoteDataSource,
-    private val tokenProvider: MemoryTokenProvider = MemoryTokenProvider(),
-    private val local: NoteLocalDataSource = InMemoryNoteLocalDataSource(),
-    private val settings: SettingsStorage = InMemorySettingsStorage(),
-    private val clock: Clock = Clock.systemUTC(),
-    private val cacheTtlMillis: Long = DEFAULT_CACHE_TTL_MILLIS,
-    private val useLocalStorageForNotes: Boolean = false
+    private val tokenProvider: MemoryTokenProvider,
+    private val local: NoteLocalDataSource,
+    private val settings: SettingsRepository,
+    private val clock: Clock,
+    private val localServer: LocalMockServer
 ) : NoteRepository {
 
+    private val cacheTtlMillis: Long = 60_000L
     private val syncMutex = Mutex()
+    private val useLocalStorageForNotes: Boolean = true
 
     override val settingsFlow: Flow<StoredSettings> = settings.settingsFlow
 
@@ -252,6 +247,8 @@ class NetworkNoteRepository(
         return refreshSingleNoteFromServer(id)
     }
 
+    override suspend fun getLocalNoteById(id: String): Note? = local.getNoteById(id)
+
     override suspend fun saveNote(
         id: String,
         title: String,
@@ -406,125 +403,89 @@ class NetworkNoteRepository(
         return LoadResult.Failure(failure)
     }
 
-    companion object {
-        const val DEFAULT_CACHE_TTL_MILLIS = 60_000L
-        private val localServer by lazy { LocalMockServer() }
-
-        fun createDefault(context: Context? = null): NetworkNoteRepository {
-            val tokens = MemoryTokenProvider("brainpad-secret-token")
-            val client = createHttpClient(
-                baseUrl = Url(localServer.baseUrl),
-                tokens = tokens,
-                enableLogging = true
-            )
-            val api = NoteApiService(client)
-            val remote = RemoteNoteDataSource(api)
-
-            val localSource: NoteLocalDataSource
-            val settingsStorage: SettingsStorage
-
-            if (context != null) {
-                val db = BrainPadDatabase.getInstance(context)
-                localSource = RoomNoteLocalDataSource(db.noteDao())
-                settingsStorage = PreferencesSettingsStorage(context.applicationContext.brainPadDataStore)
-            } else {
-                localSource = InMemoryNoteLocalDataSource(seedInitialLocalNotes(System.currentTimeMillis()))
-                settingsStorage = InMemorySettingsStorage()
-            }
-
-            return NetworkNoteRepository(
-                remote = remote,
-                tokenProvider = tokens,
-                local = localSource,
-                settings = settingsStorage,
-                useLocalStorageForNotes = true
-            )
-        }
-
-        fun seedInitialLocalNotes(nowMillis: Long): List<Note> {
-            val sevenDaysMillis = 7L * 24L * 60L * 60L * 1000L
-            val sharedNoteId = "775e9a55-5566-4e2f-9a44-556677889900"
-            return listOf(
-                Note(
-                    id = "949a5444-46bc-4464-894e-289b57dff8da",
-                    title = "Note 1: Room & DataStore",
-                    content = "Lecture 9: Local SQLite storage via Room as Single Source of Truth (SSOT) and Preferences DataStore.",
-                    timestamp = 1710500000000L,
-                    isFavorite = true,
-                    aiSummary = "Room Entities, DAO with Flow, @Relation, @Transaction and Migration(1, 2)."
-                ),
-                Note(
-                    id = "672f8d2b-3651-4e7a-b8c2-34dfb9aad232",
-                    title = "Note 2: Coroutines & Flow",
-                    content = "Lecture 7: debounce, distinctUntilChanged, combine, flatMapLatest and structured concurrency.",
-                    timestamp = 1710450000000L,
-                    isFavorite = false
-                ),
-                Note(
-                    id = "331a9c11-1122-4a8b-9c00-112233445566",
-                    title = "Note 3: Navigation 3",
-                    content = "Lecture 6: Adaptive List-Detail layout, NavKey, NavDisplay and SceneStrategy.",
-                    timestamp = 1710400000000L,
-                    isFavorite = true
-                ),
-                Note(
-                    id = "442b8d22-2233-4b9c-8d11-223344556677",
-                    title = "Note 4: State-driven UI",
-                    content = "Lecture 5: Unidirectional Data Flow (UDF), UiState, ViewModel and SavedStateHandle.",
-                    timestamp = 1710350000000L,
-                    isFavorite = false
-                ),
-                Note(
-                    id = "553c7e33-3344-4c0d-7e22-334455667788",
-                    title = "Note 5: Jetpack Compose",
-                    content = "Lecture 4: Material 3 design system, Recomposition, WindowInsets and Accessibility.",
-                    timestamp = 1710300000000L,
-                    isFavorite = false
-                ),
-                Note(
-                    id = "664d8f44-4455-4d1e-8f33-445566778899",
-                    title = "Note 6: Intents & Deep Links",
-                    content = "Lecture 3: Activity lifecycle, Bundle, savedInstanceState, implicit and explicit Intents.",
-                    timestamp = 1710250000000L,
-                    isFavorite = true
-                ),
-                Note(
-                    id = sharedNoteId,
-                    title = "Note 7: Cloud Shared Note (Page 2)",
-                    content = "BrainPad TZ: Exported to server via link for 7 days in compliance with FZ-152.",
-                    timestamp = 1710200000000L,
-                    isFavorite = true,
-                    shareMeta = SharedNoteMeta(
-                        noteOwnerId = sharedNoteId,
-                        deepLinkUrl = "brainpad://note/$sharedNoteId",
-                        expiresAt = nowMillis + sevenDaysMillis,
-                        lastSyncedAt = nowMillis,
-                        syncStatus = SyncStatus.SYNCED
-                    )
-                ),
-                Note(
-                    id = "886f0b66-6677-4f3a-0b55-667788990011",
-                    title = "Note 8: AI Text Structuring (Page 2)",
-                    content = "BrainPad TZ: Selecting a fragment of text and structuring it automatically with AI.",
-                    timestamp = 1710150000000L,
-                    isFavorite = false,
-                    aiSummary = "Automatic structuring of selected text into bullet points."
-                ),
-                Note(
-                    id = "997a1c77-7788-4a4b-1c66-778899001122",
-                    title = "Note 9: Network Security & TLS (Page 2)",
-                    content = "Lecture 8: HTTPS certificate verification, TrustManager, and Network Security Configuration.",
-                    timestamp = 1710100000000L,
-                    isFavorite = false
-                ),
-                Note(
-                    id = "008b2d88-8899-4b5c-2d77-889900112233",
-                    title = "Note 10: MockWebServer Testing (Page 2)",
-                    content = "Lecture 8: Testing HTTP methods, headers, DTO mappers, timeouts, and retry backoff.",
-                    timestamp = 1710050000000L,
-                    isFavorite = true
+    private fun seedInitialLocalNotes(nowMillis: Long): List<Note> {
+        val sevenDaysMillis = 7L * 24L * 60L * 60L * 1000L
+        val sharedNoteId = "775e9a55-5566-4e2f-9a44-556677889900"
+        return listOf(
+            Note(
+                id = "949a5444-46bc-4464-894e-289b57dff8da",
+                title = "Note 1: Architecture & Hilt DI",
+                content = "Lecture 11: Clean layers (UI, Domain, Data), Constructor Injection, Hilt Modules and Gradle modularization.",
+                timestamp = 1710500000000L,
+                isFavorite = true,
+                aiSummary = "Hilt @Provides, @Binds, @Qualifier, @Singleton and :core:model + :feature:settings."
+            ),
+            Note(
+                id = "672f8d2b-3651-4e7a-b8c2-34dfb9aad232",
+                title = "Note 2: Coroutines & Flow",
+                content = "Lecture 7: debounce, distinctUntilChanged, combine, flatMapLatest and structured concurrency.",
+                timestamp = 1710450000000L,
+                isFavorite = false
+            ),
+            Note(
+                id = "331a9c11-1122-4a8b-9c00-112233445566",
+                title = "Note 3: Navigation 3",
+                content = "Lecture 6: Adaptive List-Detail layout, NavKey, NavDisplay and SceneStrategy.",
+                timestamp = 1710400000000L,
+                isFavorite = true
+            ),
+            Note(
+                id = "442b8d22-2233-4b9c-8d11-223344556677",
+                title = "Note 4: State-driven UI",
+                content = "Lecture 5: Unidirectional Data Flow (UDF), UiState, ViewModel and SavedStateHandle.",
+                timestamp = 1710350000000L,
+                isFavorite = false
+            ),
+            Note(
+                id = "553c7e33-3344-4c0d-7e22-334455667788",
+                title = "Note 5: Jetpack Compose",
+                content = "Lecture 4: Material 3 design system, Recomposition, WindowInsets and Accessibility.",
+                timestamp = 1710300000000L,
+                isFavorite = false
+            ),
+            Note(
+                id = "664d8f44-4455-4d1e-8f33-445566778899",
+                title = "Note 6: Intents & Deep Links",
+                content = "Lecture 3: Activity lifecycle, Bundle, savedInstanceState, implicit and explicit Intents.",
+                timestamp = 1710250000000L,
+                isFavorite = true
+            ),
+            Note(
+                id = sharedNoteId,
+                title = "Note 7: Cloud Shared Note (Page 2)",
+                content = "BrainPad TZ: Exported to server via link for 7 days in compliance with FZ-152.",
+                timestamp = 1710200000000L,
+                isFavorite = true,
+                shareMeta = SharedNoteMeta(
+                    noteOwnerId = sharedNoteId,
+                    deepLinkUrl = "brainpad://note/$sharedNoteId",
+                    expiresAt = nowMillis + sevenDaysMillis,
+                    lastSyncedAt = nowMillis,
+                    syncStatus = SyncStatus.SYNCED
                 )
+            ),
+            Note(
+                id = "886f0b66-6677-4f3a-0b55-667788990011",
+                title = "Note 8: AI Text Structuring (Page 2)",
+                content = "BrainPad TZ: Selecting a fragment of text and structuring it automatically with AI.",
+                timestamp = 1710150000000L,
+                isFavorite = false,
+                aiSummary = "Automatic structuring of selected text into bullet points."
+            ),
+            Note(
+                id = "997a1c77-7788-4a4b-1c66-778899001122",
+                title = "Note 9: Network Security & TLS (Page 2)",
+                content = "Lecture 8: HTTPS certificate verification, TrustManager, and Network Security Configuration.",
+                timestamp = 1710100000000L,
+                isFavorite = false
+            ),
+            Note(
+                id = "008b2d88-8899-4b5c-2d77-889900112233",
+                title = "Note 10: MockWebServer Testing (Page 2)",
+                content = "Lecture 8: Testing HTTP methods, headers, DTO mappers, timeouts, and retry backoff.",
+                timestamp = 1710050000000L,
+                isFavorite = true
             )
-        }
+        )
     }
 }

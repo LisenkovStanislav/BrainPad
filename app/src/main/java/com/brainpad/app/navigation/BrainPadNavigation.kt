@@ -45,10 +45,11 @@ import androidx.navigation3.ui.NavDisplay
 import com.brainpad.app.R
 import com.brainpad.app.data.network.ConnectivityObserver
 import com.brainpad.app.model.*
+import com.brainpad.core.model.*
 import com.brainpad.app.ui.screens.NoteDetailScreen
 import com.brainpad.app.ui.screens.NoteEditScreen
 import com.brainpad.app.ui.screens.NotesListScreen
-import com.brainpad.app.ui.screens.SettingsScreen
+import com.brainpad.feature.settings.ui.SettingsRoute
 import com.brainpad.app.ui.theme.*
 import com.brainpad.app.viewmodel.NotesView
 import java.util.UUID
@@ -297,16 +298,7 @@ fun BrainPadApp(
                                     detailPlaceholder = { DetailPlaceholderView() }
                                 )
                             ) {
-                                SettingsScreen(
-                                    themeMode = uiState.themeMode,
-                                    colorPalette = uiState.colorPalette,
-                                    onThemeModeChange = { mode ->
-                                        viewModel.onAction(NotesAction.ChangeThemeMode(mode))
-                                    },
-                                    onColorPaletteChange = { palette ->
-                                        viewModel.onAction(NotesAction.ChangeColorPalette(palette))
-                                    }
-                                )
+                                SettingsRoute()
                             }
 
                             is NoteDetailKey -> NavEntry(

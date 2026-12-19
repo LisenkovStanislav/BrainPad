@@ -17,7 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.brainpad.app.R
-import com.brainpad.app.data.network.NetworkError
+import com.brainpad.core.model.NetworkError
 import com.brainpad.app.data.network.userMessageRes
 import com.brainpad.app.ui.theme.*
 

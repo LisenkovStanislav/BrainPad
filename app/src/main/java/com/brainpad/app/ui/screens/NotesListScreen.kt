@@ -35,6 +35,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.brainpad.app.R
 import com.brainpad.app.data.network.userMessageRes
 import com.brainpad.app.model.*
+import com.brainpad.core.model.*
 import com.brainpad.app.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.Date

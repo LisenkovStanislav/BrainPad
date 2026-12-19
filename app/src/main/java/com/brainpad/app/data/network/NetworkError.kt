@@ -2,21 +2,7 @@ package com.brainpad.app.data.network
 
 import androidx.annotation.StringRes
 import com.brainpad.app.R
-import kotlin.time.Duration
-
-sealed interface NetworkError {
-    data object Unauthorized : NetworkError
-    data object NotFound : NetworkError
-    data class Conflict(val reloadAllowed: Boolean) : NetworkError
-    data class RateLimited(val retryAfter: Duration?) : NetworkError
-    data object Unavailable : NetworkError
-    data object InvalidData : NetworkError
-}
-
-sealed interface LoadResult<out T> {
-    data class Success<T>(val value: T) : LoadResult<T>
-    data class Failure(val error: NetworkError) : LoadResult<Nothing>
-}
+import com.brainpad.core.model.NetworkError
 
 class ApiFailure(
     val statusCode: Int,
