@@ -1,12 +1,12 @@
 package com.brainpad.app.data.local
 
-import com.brainpad.app.model.Note
-import com.brainpad.app.model.ReminderStatus
-import com.brainpad.app.model.SearchParams
-import com.brainpad.app.model.SharedNoteMeta
-import com.brainpad.app.model.SyncStatus
+import com.brainpad.app.di.IoDispatcher
+import com.brainpad.core.model.Note
+import com.brainpad.core.model.ReminderStatus
+import com.brainpad.core.model.SearchParams
+import com.brainpad.core.model.SharedNoteMeta
+import com.brainpad.core.model.SyncStatus
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOn
@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import javax.inject.Inject
+import javax.inject.Singleton
 
 interface NoteLocalDataSource {
     fun observeNotes(params: SearchParams): Flow<List<Note>>
@@ -29,11 +31,13 @@ interface NoteLocalDataSource {
     suspend fun updateShareSyncStatus(noteId: String, status: SyncStatus, syncedAt: Long)
     suspend fun removeShareMeta(noteId: String)
     suspend fun ensureSeeded(notes: List<Note>)
+    suspend fun deleteNoteById(id: String)
 }
 
-class RoomNoteLocalDataSource(
+@Singleton
+class RoomNoteLocalDataSource @Inject constructor(
     private val dao: NoteDao,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) : NoteLocalDataSource {
 
     override fun observeNotes(params: SearchParams): Flow<List<Note>> =
@@ -117,6 +121,10 @@ class RoomNoteLocalDataSource(
             dao.seedInitialNotesTransaction(entities, metas)
         }
     }
+
+    override suspend fun deleteNoteById(id: String) = withContext(ioDispatcher) {
+        dao.deleteNoteById(id)
+    }
 }
 
 class InMemoryNoteLocalDataSource(
@@ -162,8 +170,9 @@ class InMemoryNoteLocalDataSource(
     }
 
     override suspend fun getPendingSharedNotes(): List<Note> = mutex.withLock {
-        notesFlow.value.values.filter {
-            it.shareMeta != null && it.shareMeta.syncStatus != SyncStatus.SYNCED
+        notesFlow.value.values.filter { note ->
+            val meta = note.shareMeta
+            meta != null && meta.syncStatus != SyncStatus.SYNCED
         }
     }
 
@@ -218,6 +227,12 @@ class InMemoryNoteLocalDataSource(
     override suspend fun ensureSeeded(notes: List<Note>) = mutex.withLock {
         if (notesFlow.value.isEmpty() && notes.isNotEmpty()) {
             notesFlow.value = notes.associateByTo(LinkedHashMap()) { it.id }
+        }
+    }
+
+    override suspend fun deleteNoteById(id: String) = mutex.withLock {
+        notesFlow.update { current ->
+            LinkedHashMap(current).apply { remove(id) }
         }
     }
 }

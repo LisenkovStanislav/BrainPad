@@ -1,0 +1,11 @@
+<resources>
+    <string name="feature_settings_title">Настройки</string>
+    <string name="feature_settings_theme_section">Тема оформления</string>
+    <string name="feature_theme_system">Системная</string>
+    <string name="feature_theme_light">Светлая</string>
+    <string name="feature_theme_dark">Тёмная</string>
+    <string name="feature_settings_palette_section">Цветовая схема</string>
+    <string name="feature_palette_dynamic">Динамическая</string>
+    <string name="feature_palette_default">Стандартная</string>
+    <string name="feature_palette_monochrome">Чёрно-белая</string>
+</resources>

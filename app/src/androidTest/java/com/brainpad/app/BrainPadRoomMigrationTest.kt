@@ -11,7 +11,7 @@ import com.brainpad.app.data.local.BrainPadDatabase
 import com.brainpad.app.data.local.MIGRATION_1_2
 import com.brainpad.app.data.local.NoteEntity
 import com.brainpad.app.data.local.SharedNoteMetaEntity
-import com.brainpad.app.model.SyncStatus
+import com.brainpad.core.model.SyncStatus
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After

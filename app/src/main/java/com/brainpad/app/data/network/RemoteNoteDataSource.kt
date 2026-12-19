@@ -1,6 +1,7 @@
 package com.brainpad.app.data.network
 
-import com.brainpad.app.model.SearchParams
+import com.brainpad.core.model.NetworkError
+import com.brainpad.core.model.SearchParams
 import io.ktor.client.call.body
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
@@ -16,6 +17,8 @@ import java.time.Clock
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlin.random.Random
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -58,9 +61,10 @@ suspend fun httpFailure(response: HttpResponse, clock: Clock): ApiFailure {
     return ApiFailure(response.status.value, error)
 }
 
-class RemoteNoteDataSource(
+@Singleton
+class RemoteNoteDataSource @Inject constructor(
     private val api: NoteApiService,
-    private val clock: Clock = Clock.systemUTC()
+    private val clock: Clock
 ) {
     suspend fun search(params: SearchParams, cursor: String?): NotePageDto {
         val sortParam = if (params.isAscending) "oldest" else "newest"
@@ -116,5 +120,4 @@ class RemoteNoteDataSource(
         }
         return response.body<NoteDto>()
     }
-
 }

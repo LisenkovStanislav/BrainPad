@@ -8,36 +8,25 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.brainpad.app.model.AppColorPalette
-import com.brainpad.app.model.AppThemeMode
+import com.brainpad.core.model.AppColorPalette
+import com.brainpad.core.model.AppThemeMode
+import com.brainpad.core.model.StoredSettings
+import com.brainpad.feature.settings.data.SettingsRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+import javax.inject.Singleton
 
 val Context.brainPadDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "brainpad_settings"
 )
 
-data class StoredSettings(
-    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    val colorPalette: AppColorPalette = AppColorPalette.DYNAMIC,
-    val isAscendingSort: Boolean = false,
-    val lastSyncTimestamp: Long? = null
-)
-
-interface SettingsStorage {
-    val settingsFlow: Flow<StoredSettings>
-    suspend fun getSettingsSnapshot(): StoredSettings
-    suspend fun saveThemeMode(mode: AppThemeMode)
-    suspend fun saveColorPalette(palette: AppColorPalette)
-    suspend fun saveSortOrder(isAscending: Boolean)
-    suspend fun saveLastSyncTimestamp(timestampMillis: Long)
-}
-
-class PreferencesSettingsStorage(
+@Singleton
+class PreferencesSettingsStorage @Inject constructor(
     private val dataStore: DataStore<Preferences>
-) : SettingsStorage {
+) : SettingsRepository {
 
     companion object {
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
@@ -92,7 +81,7 @@ class PreferencesSettingsStorage(
 
 class InMemorySettingsStorage(
     initial: StoredSettings = StoredSettings()
-) : SettingsStorage {
+) : SettingsRepository {
     private val state = MutableStateFlow(initial)
     override val settingsFlow: Flow<StoredSettings> = state
 

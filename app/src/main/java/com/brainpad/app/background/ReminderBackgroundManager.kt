@@ -24,16 +24,30 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.brainpad.app.MainActivity
 import com.brainpad.app.R
-import com.brainpad.app.data.NetworkNoteRepository
-import com.brainpad.app.data.local.BrainPadDatabase
-import com.brainpad.app.data.network.LoadResult
-import com.brainpad.app.data.network.NetworkError
-import com.brainpad.app.model.ReminderStatus
+import com.brainpad.app.data.NoteRepository
+import com.brainpad.app.data.local.NoteDao
+import com.brainpad.core.model.LoadResult
+import com.brainpad.core.model.NetworkError
+import com.brainpad.core.model.ReminderStatus
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface ReminderEntryPoint {
+    fun noteDao(): NoteDao
+    fun noteRepository(): NoteRepository
+}
 
 object ReminderNotificationHelper {
     const val REMINDERS_CHANNEL_ID = "brainpad_reminders_channel"
@@ -114,7 +128,10 @@ object ReminderNotificationHelper {
     fun notificationIdFor(noteId: String): Int = (noteId.hashCode() and 0x7FFFFFFF).coerceAtLeast(2000)
 }
 
-class NoteReminderScheduler(private val context: Context) {
+@Singleton
+class NoteReminderScheduler @Inject constructor(
+    @ApplicationContext private val context: Context
+) {
 
     private val alarmManager: AlarmManager? =
         context.getSystemService(AlarmManager::class.java)
@@ -125,14 +142,20 @@ class NoteReminderScheduler(private val context: Context) {
         fun uniqueWorkName(noteId: String): String = "note_reminder_chain_$noteId"
     }
 
+    private fun noteDao(): NoteDao {
+        return EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            ReminderEntryPoint::class.java
+        ).noteDao()
+    }
+
     suspend fun scheduleReminder(
         noteId: String,
         noteTitle: String,
         noteContent: String,
         triggerAtMillis: Long
     ): Boolean {
-        val dao = BrainPadDatabase.getInstance(context).noteDao()
-        dao.updateReminderState(noteId, triggerAtMillis, ReminderStatus.SCHEDULED)
+        noteDao().updateReminderState(noteId, triggerAtMillis, ReminderStatus.SCHEDULED)
 
         val pendingIntent = buildAlarmPendingIntent(noteId, noteTitle, noteContent)
         val manager = alarmManager ?: return false
@@ -160,9 +183,7 @@ class NoteReminderScheduler(private val context: Context) {
         alarmManager?.cancel(pendingIntent)
         workManager.cancelUniqueWork(uniqueWorkName(noteId))
         ReminderNotificationHelper.dismissNotification(context, noteId)
-
-        val dao = BrainPadDatabase.getInstance(context).noteDao()
-        dao.updateReminderState(noteId, null, ReminderStatus.NONE)
+        noteDao().updateReminderState(noteId, null, ReminderStatus.NONE)
     }
 
     fun enqueueReminderWorkChain(noteId: String) {
@@ -205,8 +226,7 @@ class NoteReminderScheduler(private val context: Context) {
     }
 
     suspend fun restoreScheduledRemindersAfterBoot() {
-        val dao = BrainPadDatabase.getInstance(context).noteDao()
-        val scheduledNotes = dao.getScheduledReminderNotes()
+        val scheduledNotes = noteDao().getScheduledReminderNotes()
         val now = System.currentTimeMillis()
         for (note in scheduledNotes) {
             val triggerAt = note.reminderAt ?: continue
@@ -255,7 +275,11 @@ class ReminderPrepareWorker(
             return Result.failure()
         }
 
-        val dao = BrainPadDatabase.getInstance(applicationContext).noteDao()
+        val entryPoint = EntryPointAccessors.fromApplication(
+            applicationContext,
+            ReminderEntryPoint::class.java
+        )
+        val dao = entryPoint.noteDao()
         return try {
             currentCoroutineContext().ensureActive()
             val loaded = dao.getNoteWithShareMetaById(noteId) ?: return Result.failure()
@@ -281,13 +305,18 @@ class ReminderFinalizeSyncWorker(
             return Result.failure()
         }
 
-        val dao = BrainPadDatabase.getInstance(applicationContext).noteDao()
+        val entryPoint = EntryPointAccessors.fromApplication(
+            applicationContext,
+            ReminderEntryPoint::class.java
+        )
+        val dao = entryPoint.noteDao()
+        val repository = entryPoint.noteRepository()
+
         return try {
             currentCoroutineContext().ensureActive()
             val loaded = dao.getNoteWithShareMetaById(noteId) ?: return Result.failure()
 
             if (loaded.shareMeta != null) {
-                val repository = NetworkNoteRepository.createDefault(applicationContext)
                 when (val syncRes = repository.refreshSingleNoteFromServer(noteId)) {
                     is LoadResult.Success -> Unit
                     is LoadResult.Failure -> {

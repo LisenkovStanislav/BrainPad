@@ -1,24 +1,26 @@
 package com.brainpad.app.viewmodel
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.brainpad.app.R
 import com.brainpad.app.background.NoteReminderScheduler
-import com.brainpad.app.data.NetworkNoteRepository
 import com.brainpad.app.data.NoteRepository
-import com.brainpad.app.data.network.LoadResult
-import com.brainpad.app.data.network.NetworkError
 import com.brainpad.app.data.network.userMessageRes
-import com.brainpad.app.model.AppColorPalette
-import com.brainpad.app.model.AppThemeMode
+import com.brainpad.app.domain.ObserveNotesUseCase
+import com.brainpad.app.domain.SaveNoteUseCase
+import com.brainpad.app.domain.ScheduleNoteReminderUseCase
 import com.brainpad.app.model.NotesAction
 import com.brainpad.app.model.NotesResult
 import com.brainpad.app.model.NotesUiState
-import com.brainpad.app.model.ReminderStatus
-import com.brainpad.app.model.SearchParams
-import com.brainpad.app.model.SyncStatus
+import com.brainpad.core.model.AppColorPalette
+import com.brainpad.core.model.AppThemeMode
+import com.brainpad.core.model.LoadResult
+import com.brainpad.core.model.NetworkError
+import com.brainpad.core.model.ReminderStatus
+import com.brainpad.core.model.SearchParams
+import com.brainpad.core.model.SyncStatus
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -35,16 +37,24 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import com.brainpad.app.domain.DeleteNoteUseCase
 
+@HiltViewModel
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
-class NotesView(
-    application: Application,
-    private val savedStateHandle: SavedStateHandle
-) : AndroidViewModel(application) {
+class NotesView @Inject constructor(
+    private val savedStateHandle: SavedStateHandle,
+    private val repository: NoteRepository,
+    private val observeNotesUseCase: ObserveNotesUseCase,
+    private val saveNoteUseCase: SaveNoteUseCase,
+    private val scheduleNoteReminderUseCase: ScheduleNoteReminderUseCase,
+    private val reminderScheduler: NoteReminderScheduler,
+    private val deleteNoteUseCase: DeleteNoteUseCase
+) : ViewModel() {
 
     companion object {
         private const val KEY_ACTIVE_NOTE_ID = "active_note_id"
@@ -56,8 +66,6 @@ class NotesView(
         private const val PAGE_SIZE = 6
     }
 
-    private val repository: NoteRepository = NetworkNoteRepository.createDefault(application)
-    private val reminderScheduler = NoteReminderScheduler(application)
     private val timeSource: TimeSource = TimeSource.Monotonic
 
     val query: StateFlow<String> = savedStateHandle.getStateFlow(KEY_SEARCH_QUERY, "")
@@ -134,7 +142,7 @@ class NotesView(
                 SearchParams(query = text, isAscending = isAsc)
             }.flatMapLatest { params ->
                 combine(
-                    repository.observeNotes(params),
+                    observeNotesUseCase(params.query, params.isAscending),
                     visiblePageCount
                 ) { allMatchingNotes, pages ->
                     Triple(params, allMatchingNotes, pages)
@@ -256,6 +264,28 @@ class NotesView(
             is NotesAction.RefreshSharedNotes -> refreshActiveNote(isManual = true)
             is NotesAction.RetrySearch -> clearNotFoundError()
             is NotesAction.ReauthorizeAndRetry -> onReauthorizeAndRetry()
+            is NotesAction.DeleteNote -> deleteNote(action.noteId)
+        }
+    }
+
+    private fun deleteNote(id: String) {
+        openNoteJob?.cancel()
+        refreshJob?.cancel()
+        savedStateHandle[KEY_ACTIVE_NOTE_ID] = null
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                deleteNoteUseCase(id)
+            }
+            _uiState.update {
+                it.copy(
+                    activeNote = if (it.activeNote?.id == id) null else it.activeNote,
+                    isDetailLoading = false,
+                    isRefreshing = false,
+                    isCacheStale = false,
+                    detailError = null,
+                    userMessageRes = R.string.note_deleted_message
+                )
+            }
         }
     }
 
@@ -272,15 +302,10 @@ class NotesView(
                 }
                 ?: return@launch
 
-            withContext(Dispatchers.IO) {
-                repository.saveNote(current.id, current.title, current.content)
-            }
-
             val usedExact = withContext(Dispatchers.IO) {
-                reminderScheduler.scheduleReminder(
+                scheduleNoteReminderUseCase(
                     noteId = noteId,
-                    noteTitle = current.title,
-                    noteContent = current.content,
+                    currentNote = current,
                     triggerAtMillis = triggerAtMillis
                 )
             }
@@ -427,7 +452,7 @@ class NotesView(
     fun saveNote(id: String, title: String, content: String) {
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) {
-                repository.saveNote(id, title, content)
+                saveNoteUseCase(id, title, content)
             }
             when (res) {
                 is LoadResult.Success -> {

@@ -35,10 +35,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import com.brainpad.app.R
 import com.brainpad.app.background.ReminderNotificationHelper
-import com.brainpad.app.data.network.NetworkError
-import com.brainpad.app.model.Note
-import com.brainpad.app.model.ReminderStatus
-import com.brainpad.app.model.SyncStatus
+import com.brainpad.core.model.NetworkError
+import com.brainpad.core.model.Note
+import com.brainpad.core.model.ReminderStatus
+import com.brainpad.core.model.SyncStatus
 import com.brainpad.app.ui.theme.AppShapes
 import com.brainpad.app.ui.theme.AppSizes
 import com.brainpad.app.ui.theme.AppSpacing
@@ -46,6 +46,9 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.TimeZone
+import com.brainpad.app.audio.VoicePlayerCard
+import com.brainpad.app.audio.extractVoiceFileName
+import androidx.compose.material.icons.filled.Delete
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,7 +66,8 @@ fun NoteDetailScreen(
     onShareClick: (String) -> Unit,
     onToggleFavoriteClick: (String) -> Unit = {},
     onScheduleReminderClick: (noteId: String, triggerAtMillis: Long) -> Unit = { _, _ -> },
-    onCancelReminderClick: (noteId: String) -> Unit = {}
+    onCancelReminderClick: (noteId: String) -> Unit = {},
+    onDeleteClick: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -83,6 +87,8 @@ fun NoteDetailScreen(
         }
         showDatePicker = true
     }
+
+    var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),
@@ -141,6 +147,13 @@ fun NoteDetailScreen(
                             Icon(
                                 imageVector = Icons.Default.Share,
                                 contentDescription = stringResource(R.string.cd_share)
+                            )
+                        }
+                        IconButton(onClick = { showDeleteDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = stringResource(R.string.cd_delete_note),
+                                tint = MaterialTheme.colorScheme.error
                             )
                         }
                     }
@@ -279,7 +292,13 @@ fun NoteDetailScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
 
-                    if (!note.aiSummary.isNullOrBlank()) {
+                    val voiceFileName = remember(note.content) { extractVoiceFileName(note.content) }
+                    if (voiceFileName != null) {
+                        VoicePlayerCard(fileName = voiceFileName)
+                    }
+
+                    val aiSummary = note.aiSummary
+                    if (!aiSummary.isNullOrBlank()) {
                         Surface(
                             shape = AppShapes.card,
                             color = MaterialTheme.colorScheme.primaryContainer,
@@ -307,7 +326,7 @@ fun NoteDetailScreen(
                                     )
                                 }
                                 Text(
-                                    text = note.aiSummary,
+                                    text = aiSummary,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
@@ -524,6 +543,32 @@ fun NoteDetailScreen(
                         },
                         dismissButton = {
                             TextButton(onClick = { showTimePicker = false }) {
+                                Text(stringResource(R.string.reminder_cancel_action))
+                            }
+                        }
+                    )
+                }
+
+                if (showDeleteDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showDeleteDialog = false },
+                        title = { Text(stringResource(R.string.delete_note_title)) },
+                        text = { Text(stringResource(R.string.delete_note_message)) },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    showDeleteDialog = false
+                                    onDeleteClick(note.id)
+                                }
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.delete_note_confirm),
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showDeleteDialog = false }) {
                                 Text(stringResource(R.string.reminder_cancel_action))
                             }
                         }

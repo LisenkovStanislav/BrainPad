@@ -1,5 +1,16 @@
 package com.brainpad.app.navigation
 
+import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -34,6 +45,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavBackStack
@@ -48,9 +63,12 @@ import com.brainpad.app.model.*
 import com.brainpad.app.ui.screens.NoteDetailScreen
 import com.brainpad.app.ui.screens.NoteEditScreen
 import com.brainpad.app.ui.screens.NotesListScreen
-import com.brainpad.app.ui.screens.SettingsScreen
+import com.brainpad.app.ui.screens.VoiceRecorderDialog
 import com.brainpad.app.ui.theme.*
 import com.brainpad.app.viewmodel.NotesView
+import com.brainpad.core.model.*
+import com.brainpad.feature.settings.ui.SettingsRoute
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 enum class AppSection(
@@ -69,6 +87,15 @@ fun NavBackStack<NavKey>.selectNote(id: String) {
     add(NoteDetailKey(id))
 }
 
+private fun Context.findActivity(): Activity? {
+    var current: Context? = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
+}
+
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun BrainPadApp(
@@ -79,6 +106,8 @@ fun BrainPadApp(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val scope = rememberCoroutineScope()
     val connectivityObserver = remember(context) { ConnectivityObserver(context) }
     val isOnline by connectivityObserver.observe().collectAsStateWithLifecycle(
         initialValue = connectivityObserver.isCurrentlyOnline()
@@ -87,10 +116,78 @@ fun BrainPadApp(
     SideEffect {
         viewModel.setOnlineStatus(isOnline)
     }
+
     val snackbarHostState = remember { SnackbarHostState() }
     val backStack = rememberNavBackStack(NoteListKey)
     var isForwardTransition by remember { mutableStateOf(true) }
     var isSearchVisible by rememberSaveable { mutableStateOf(false) }
+
+    var lastMicRequestDenied by rememberSaveable { mutableStateOf(false) }
+    var showMicRationaleDialog by rememberSaveable { mutableStateOf(false) }
+    var showMicSettingsDialog by rememberSaveable { mutableStateOf(false) }
+    var showNoMicHardwareDialog by rememberSaveable { mutableStateOf(false) }
+    var showVoiceRecorderDialog by rememberSaveable { mutableStateOf(false) }
+
+    val openCreateTextNote: () -> Unit = {
+        isForwardTransition = true
+        val newId = UUID.randomUUID().toString()
+        backStack.add(NoteEditKey(newId))
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        lastMicRequestDenied = !granted
+        if (granted) {
+            showMicRationaleDialog = false
+            showMicSettingsDialog = false
+            showVoiceRecorderDialog = true
+        } else {
+            val shouldExplain = activity?.let {
+                ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.RECORD_AUDIO)
+            } ?: false
+            if (!shouldExplain) {
+                showMicSettingsDialog = true
+            } else {
+                scope.launch {
+                    snackbarHostState.showSnackbar(context.getString(R.string.mic_permission_denied_snackbar))
+                }
+            }
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val grantedNow = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (grantedNow) {
+            lastMicRequestDenied = false
+            showMicSettingsDialog = false
+        }
+    }
+
+    val onRecordVoiceClick = {
+        val hasMic = context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)
+        val micPermission = Manifest.permission.RECORD_AUDIO
+        when {
+            !hasMic -> {
+                showNoMicHardwareDialog = true
+            }
+            ContextCompat.checkSelfPermission(context, micPermission) == PackageManager.PERMISSION_GRANTED -> {
+                showVoiceRecorderDialog = true
+            }
+            activity != null && ActivityCompat.shouldShowRequestPermissionRationale(activity, micPermission) -> {
+                showMicRationaleDialog = true
+            }
+            lastMicRequestDenied -> {
+                showMicSettingsDialog = true
+            }
+            else -> {
+                micPermissionLauncher.launch(micPermission)
+            }
+        }
+    }
 
     LaunchedEffect(uiState.query) {
         if (uiState.query.isNotEmpty()) {
@@ -154,7 +251,6 @@ fun BrainPadApp(
     LaunchedEffect(deepLinkNoteId) {
         deepLinkNoteId?.let { targetId ->
             isForwardTransition = true
-            viewModel.openNote(targetId)
             while (backStack.size > 1) {
                 backStack.removeLastOrNull()
             }
@@ -235,11 +331,8 @@ fun BrainPadApp(
                                             else -> viewModel.onAction(action)
                                         }
                                     },
-                                    onCreateNoteClick = {
-                                        isForwardTransition = true
-                                        val newId = UUID.randomUUID().toString()
-                                        backStack.add(NoteEditKey(newId))
-                                    }
+                                    onCreateNoteClick = openCreateTextNote,
+                                    onRecordVoiceClick = onRecordVoiceClick
                                 )
                             }
 
@@ -282,11 +375,8 @@ fun BrainPadApp(
                                             else -> viewModel.onAction(action)
                                         }
                                     },
-                                    onCreateNoteClick = {
-                                        isForwardTransition = true
-                                        val newId = UUID.randomUUID().toString()
-                                        backStack.add(NoteEditKey(newId))
-                                    }
+                                    onCreateNoteClick = openCreateTextNote,
+                                    onRecordVoiceClick = onRecordVoiceClick
                                 )
                             }
 
@@ -297,16 +387,7 @@ fun BrainPadApp(
                                     detailPlaceholder = { DetailPlaceholderView() }
                                 )
                             ) {
-                                SettingsScreen(
-                                    themeMode = uiState.themeMode,
-                                    colorPalette = uiState.colorPalette,
-                                    onThemeModeChange = { mode ->
-                                        viewModel.onAction(NotesAction.ChangeThemeMode(mode))
-                                    },
-                                    onColorPaletteChange = { palette ->
-                                        viewModel.onAction(NotesAction.ChangeColorPalette(palette))
-                                    }
-                                )
+                                SettingsRoute()
                             }
 
                             is NoteDetailKey -> NavEntry(
@@ -363,11 +444,15 @@ fun BrainPadApp(
                                     onToggleFavoriteClick = { id ->
                                         viewModel.onAction(NotesAction.ToggleFavorite(id))
                                     },
-                                    onScheduleReminderClick = { id, delayMs ->
-                                        viewModel.onAction(NotesAction.ScheduleReminder(id, delayMs))
+                                    onScheduleReminderClick = { id, triggerAtMillis ->
+                                        viewModel.onAction(NotesAction.ScheduleReminder(id, triggerAtMillis))
                                     },
                                     onCancelReminderClick = { id ->
                                         viewModel.onAction(NotesAction.CancelReminder(id))
+                                    },
+                                    onDeleteClick = { id ->
+                                        viewModel.onAction(NotesAction.DeleteNote(id))
+                                        backStack.removeLastOrNull()
                                     }
                                 )
                             }
@@ -449,6 +534,127 @@ fun BrainPadApp(
                     )
                 }
             }
+        }
+
+        if (showMicRationaleDialog) {
+            AlertDialog(
+                onDismissRequest = { showMicRationaleDialog = false },
+                title = { Text(stringResource(R.string.mic_rationale_title)) },
+                text = { Text(stringResource(R.string.mic_rationale_message)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showMicRationaleDialog = false
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    ) {
+                        Text(stringResource(R.string.mic_rationale_continue))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showMicRationaleDialog = false
+                            openCreateTextNote()
+                        }
+                    ) {
+                        Text(stringResource(R.string.mic_fallback_text_note))
+                    }
+                }
+            )
+        }
+
+        if (showMicSettingsDialog) {
+            AlertDialog(
+                onDismissRequest = { showMicSettingsDialog = false },
+                title = { Text(stringResource(R.string.mic_settings_title)) },
+                text = { Text(stringResource(R.string.mic_settings_message)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showMicSettingsDialog = false
+                            try {
+                                context.startActivity(
+                                    Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.parse("package:${context.packageName}")
+                                    )
+                                )
+                            } catch (_: ActivityNotFoundException) {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(R.string.mic_settings_unavailable)
+                                    )
+                                }
+                            }
+                        }
+                    ) {
+                        Text(stringResource(R.string.mic_open_settings))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showMicSettingsDialog = false
+                            openCreateTextNote()
+                        }
+                    ) {
+                        Text(stringResource(R.string.mic_fallback_text_note))
+                    }
+                }
+            )
+        }
+
+        if (showNoMicHardwareDialog) {
+            AlertDialog(
+                onDismissRequest = { showNoMicHardwareDialog = false },
+                title = { Text(stringResource(R.string.mic_unavailable_title)) },
+                text = { Text(stringResource(R.string.mic_unavailable_message)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showNoMicHardwareDialog = false
+                            openCreateTextNote()
+                        }
+                    ) {
+                        Text(stringResource(R.string.mic_fallback_text_note))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showNoMicHardwareDialog = false }) {
+                        Text(stringResource(R.string.reminder_cancel_action))
+                    }
+                }
+            )
+        }
+
+        if (showVoiceRecorderDialog) {
+            VoiceRecorderDialog(
+                onDismiss = { showVoiceRecorderDialog = false },
+                onPermissionLost = {
+                    showVoiceRecorderDialog = false
+                    showMicSettingsDialog = true
+                },
+                onHardwareError = {
+                    showVoiceRecorderDialog = false
+                    scope.launch {
+                        snackbarHostState.showSnackbar(context.getString(R.string.voice_recorder_error))
+                    }
+                },
+                onRecordingSaved = { clip ->
+                    showVoiceRecorderDialog = false
+                    val newId = UUID.randomUUID().toString()
+                    val noteTitle = context.getString(R.string.voice_note_default_title)
+                    val noteContent = context.getString(
+                        R.string.voice_note_saved_content,
+                        clip.durationSeconds,
+                        clip.fileName
+                    )
+                    viewModel.onAction(NotesAction.SaveNote(newId, noteTitle, noteContent))
+                    isForwardTransition = true
+                    backStack.selectNote(newId)
+                }
+            )
         }
     }
 }
