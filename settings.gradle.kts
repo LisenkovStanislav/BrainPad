@@ -23,4 +23,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "BrainPad"
-include(":app")
+include(":app", ":core:model", ":feature:settings")
+include(":core:model")
+include(":feature:settings")

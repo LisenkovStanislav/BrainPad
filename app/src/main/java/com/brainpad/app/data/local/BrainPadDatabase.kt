@@ -21,10 +21,10 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.brainpad.app.data.network.NoteDto
-import com.brainpad.app.model.Note
-import com.brainpad.app.model.ReminderStatus
-import com.brainpad.app.model.SharedNoteMeta
-import com.brainpad.app.model.SyncStatus
+import com.brainpad.core.model.Note
+import com.brainpad.core.model.ReminderStatus
+import com.brainpad.core.model.SharedNoteMeta
+import com.brainpad.core.model.SyncStatus
 import kotlinx.coroutines.flow.Flow
 
 class SyncStatusConverter {
@@ -239,22 +239,4 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
 @TypeConverters(SyncStatusConverter::class)
 abstract class BrainPadDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
-
-    companion object {
-        @Volatile
-        private var instance: BrainPadDatabase? = null
-
-        fun getInstance(context: Context): BrainPadDatabase {
-            return instance ?: synchronized(this) {
-                instance ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    BrainPadDatabase::class.java,
-                    "brainpad_room.db"
-                )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-                    .build()
-                    .also { instance = it }
-            }
-        }
-    }
 }

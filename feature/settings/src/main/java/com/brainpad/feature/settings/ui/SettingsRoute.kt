@@ -1,12 +1,14 @@
-package com.brainpad.app.ui.screens
+package com.brainpad.feature.settings.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -14,11 +16,36 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
-import com.brainpad.app.R
-import com.brainpad.app.model.AppColorPalette
-import com.brainpad.app.model.AppThemeMode
-import com.brainpad.app.ui.theme.*
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.brainpad.core.model.AppColorPalette
+import com.brainpad.core.model.AppThemeMode
+import com.brainpad.feature.settings.R
+
+private object SettingsDimens {
+    val xs = 4.dp
+    val m = 8.dp
+    val xl = 12.dp
+    val screenPadding = 16.dp
+    val sectionSpacing = 24.dp
+    val touchTargetMin = 48.dp
+    val bottomFloatingBarPadding = 92.dp
+    val cardShape = RoundedCornerShape(16.dp)
+}
+
+@Composable
+fun SettingsRoute(
+    viewModel: SettingsViewModel = hiltViewModel()
+) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    SettingsScreen(
+        themeMode = settings.themeMode,
+        colorPalette = settings.colorPalette,
+        onThemeModeChange = viewModel::onThemeModeChange,
+        onColorPaletteChange = viewModel::onColorPaletteChange
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -35,7 +62,7 @@ fun SettingsScreen(
                 windowInsets = WindowInsets.statusBars.only(WindowInsetsSides.Top),
                 title = {
                     Text(
-                        text = stringResource(R.string.nav_settings),
+                        text = stringResource(R.string.feature_settings_title),
                         style = MaterialTheme.typography.titleLarge
                     )
                 },
@@ -52,48 +79,48 @@ fun SettingsScreen(
                 .padding(top = innerPadding.calculateTopPadding())
                 .verticalScroll(rememberScrollState())
                 .padding(
-                    start = AppSpacing.screenPadding,
-                    end = AppSpacing.screenPadding,
-                    top = AppSpacing.screenPadding,
-                    bottom = innerPadding.calculateBottomPadding() + AppSpacing.listBottomFloatingBarPadding
+                    start = SettingsDimens.screenPadding,
+                    end = SettingsDimens.screenPadding,
+                    top = SettingsDimens.screenPadding,
+                    bottom = innerPadding.calculateBottomPadding() + SettingsDimens.bottomFloatingBarPadding
                 ),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionSpacing)
+            verticalArrangement = Arrangement.spacedBy(SettingsDimens.sectionSpacing)
         ) {
-            SettingsSectionCard(title = stringResource(R.string.settings_theme_section)) {
+            SettingsSectionCard(title = stringResource(R.string.feature_settings_theme_section)) {
                 SettingsRadioOption(
-                    text = stringResource(R.string.theme_system),
+                    text = stringResource(R.string.feature_theme_system),
                     selected = themeMode == AppThemeMode.SYSTEM,
                     onClick = { onThemeModeChange(AppThemeMode.SYSTEM) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsRadioOption(
-                    text = stringResource(R.string.theme_light),
+                    text = stringResource(R.string.feature_theme_light),
                     selected = themeMode == AppThemeMode.LIGHT,
                     onClick = { onThemeModeChange(AppThemeMode.LIGHT) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsRadioOption(
-                    text = stringResource(R.string.theme_dark),
+                    text = stringResource(R.string.feature_theme_dark),
                     selected = themeMode == AppThemeMode.DARK,
                     onClick = { onThemeModeChange(AppThemeMode.DARK) }
                 )
             }
 
-            SettingsSectionCard(title = stringResource(R.string.settings_palette_section)) {
+            SettingsSectionCard(title = stringResource(R.string.feature_settings_palette_section)) {
                 SettingsRadioOption(
-                    text = stringResource(R.string.palette_dynamic),
+                    text = stringResource(R.string.feature_palette_dynamic),
                     selected = colorPalette == AppColorPalette.DYNAMIC,
                     onClick = { onColorPaletteChange(AppColorPalette.DYNAMIC) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsRadioOption(
-                    text = stringResource(R.string.palette_default),
+                    text = stringResource(R.string.feature_palette_default),
                     selected = colorPalette == AppColorPalette.DEFAULT,
                     onClick = { onColorPaletteChange(AppColorPalette.DEFAULT) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsRadioOption(
-                    text = stringResource(R.string.palette_monochrome),
+                    text = stringResource(R.string.feature_palette_monochrome),
                     selected = colorPalette == AppColorPalette.MONOCHROME,
                     onClick = { onColorPaletteChange(AppColorPalette.MONOCHROME) }
                 )
@@ -107,20 +134,20 @@ private fun SettingsSectionCard(
     title: String,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.m)) {
+    Column(verticalArrangement = Arrangement.spacedBy(SettingsDimens.m)) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier
-                .padding(horizontal = AppSpacing.xs)
+                .padding(horizontal = SettingsDimens.xs)
                 .semantics { heading() }
         )
 
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = AppShapes.card,
+            shape = SettingsDimens.cardShape,
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 contentColor = MaterialTheme.colorScheme.onSurface
@@ -142,15 +169,15 @@ private fun SettingsRadioOption(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = AppSizes.touchTargetMin)
+            .defaultMinSize(minHeight = SettingsDimens.touchTargetMin)
             .selectable(
                 selected = selected,
                 onClick = onClick,
                 role = Role.RadioButton
             )
-            .padding(horizontal = AppSpacing.screenPadding, vertical = AppSpacing.xl),
+            .padding(horizontal = SettingsDimens.screenPadding, vertical = SettingsDimens.xl),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AppSpacing.xl)
+        horizontalArrangement = Arrangement.spacedBy(SettingsDimens.xl)
     ) {
         RadioButton(
             selected = selected,
