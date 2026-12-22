@@ -31,6 +31,7 @@ interface NoteLocalDataSource {
     suspend fun updateShareSyncStatus(noteId: String, status: SyncStatus, syncedAt: Long)
     suspend fun removeShareMeta(noteId: String)
     suspend fun ensureSeeded(notes: List<Note>)
+    suspend fun deleteNoteById(id: String)
 }
 
 @Singleton
@@ -119,6 +120,10 @@ class RoomNoteLocalDataSource @Inject constructor(
             val metas = notes.mapNotNull { it.shareMeta?.toEntity() }
             dao.seedInitialNotesTransaction(entities, metas)
         }
+    }
+
+    override suspend fun deleteNoteById(id: String) = withContext(ioDispatcher) {
+        dao.deleteNoteById(id)
     }
 }
 
@@ -222,6 +227,12 @@ class InMemoryNoteLocalDataSource(
     override suspend fun ensureSeeded(notes: List<Note>) = mutex.withLock {
         if (notesFlow.value.isEmpty() && notes.isNotEmpty()) {
             notesFlow.value = notes.associateByTo(LinkedHashMap()) { it.id }
+        }
+    }
+
+    override suspend fun deleteNoteById(id: String) = mutex.withLock {
+        notesFlow.update { current ->
+            LinkedHashMap(current).apply { remove(id) }
         }
     }
 }

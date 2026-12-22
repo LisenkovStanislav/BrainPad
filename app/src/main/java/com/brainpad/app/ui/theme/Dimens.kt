@@ -55,6 +55,9 @@ object AppSizes {
     val editorMinHeight = 250.dp
     val floatingBarHeight = 56.dp
     val floatingBarMaxWidth = 300.dp
+    val audioSliderHeight = 24.dp
+    val audioSliderTrackHeight = 4.dp
+    val audioSliderThumbSize = 14.dp
 }
 
 object AppShapes {

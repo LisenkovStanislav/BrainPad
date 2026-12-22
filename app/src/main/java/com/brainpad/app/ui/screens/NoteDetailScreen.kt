@@ -46,7 +46,9 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.TimeZone
-import com.brainpad.core.model.*
+import com.brainpad.app.audio.VoicePlayerCard
+import com.brainpad.app.audio.extractVoiceFileName
+import androidx.compose.material.icons.filled.Delete
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,7 +66,8 @@ fun NoteDetailScreen(
     onShareClick: (String) -> Unit,
     onToggleFavoriteClick: (String) -> Unit = {},
     onScheduleReminderClick: (noteId: String, triggerAtMillis: Long) -> Unit = { _, _ -> },
-    onCancelReminderClick: (noteId: String) -> Unit = {}
+    onCancelReminderClick: (noteId: String) -> Unit = {},
+    onDeleteClick: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -84,6 +87,8 @@ fun NoteDetailScreen(
         }
         showDatePicker = true
     }
+
+    var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),
@@ -142,6 +147,13 @@ fun NoteDetailScreen(
                             Icon(
                                 imageVector = Icons.Default.Share,
                                 contentDescription = stringResource(R.string.cd_share)
+                            )
+                        }
+                        IconButton(onClick = { showDeleteDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = stringResource(R.string.cd_delete_note),
+                                tint = MaterialTheme.colorScheme.error
                             )
                         }
                     }
@@ -279,6 +291,11 @@ fun NoteDetailScreen(
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+
+                    val voiceFileName = remember(note.content) { extractVoiceFileName(note.content) }
+                    if (voiceFileName != null) {
+                        VoicePlayerCard(fileName = voiceFileName)
+                    }
 
                     val aiSummary = note.aiSummary
                     if (!aiSummary.isNullOrBlank()) {
@@ -526,6 +543,32 @@ fun NoteDetailScreen(
                         },
                         dismissButton = {
                             TextButton(onClick = { showTimePicker = false }) {
+                                Text(stringResource(R.string.reminder_cancel_action))
+                            }
+                        }
+                    )
+                }
+
+                if (showDeleteDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showDeleteDialog = false },
+                        title = { Text(stringResource(R.string.delete_note_title)) },
+                        text = { Text(stringResource(R.string.delete_note_message)) },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    showDeleteDialog = false
+                                    onDeleteClick(note.id)
+                                }
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.delete_note_confirm),
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showDeleteDialog = false }) {
                                 Text(stringResource(R.string.reminder_cancel_action))
                             }
                         }

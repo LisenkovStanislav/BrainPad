@@ -118,4 +118,33 @@
     <string name="msg_reminder_scheduled_inexact">Reminder scheduled (inexact mode)</string>
     <string name="msg_reminder_cancelled">Reminder removed</string>
     <string name="msg_reminder_time_in_past">Please choose a time in the future</string>
+
+    <string name="mic_rationale_title">Microphone access needed</string>
+    <string name="mic_rationale_message">BrainPad needs microphone access to record voice notes locally on your device. You can also create a text note manually without granting access.</string>
+    <string name="mic_rationale_continue">Continue</string>
+    <string name="mic_fallback_text_note">Create text note</string>
+    <string name="mic_settings_title">Microphone permission disabled</string>
+    <string name="mic_settings_message">You denied microphone access. Enable it in app settings to record voice notes, or create a text note manually.</string>
+    <string name="mic_open_settings">Open settings</string>
+    <string name="mic_settings_unavailable">Unable to open app settings</string>
+    <string name="mic_permission_denied_snackbar">Microphone access denied. You can still create text notes.</string>
+    <string name="mic_unavailable_title">Microphone unavailable</string>
+    <string name="mic_unavailable_message">This device does not have a microphone. You can still create text notes manually.</string>
+    <string name="voice_recorder_title">Voice note</string>
+    <string name="voice_recorder_listening">Recording audio locally…</string>
+    <string name="voice_recorder_paused">Recording paused</string>
+    <string name="voice_recorder_stop_save">Stop &amp; Save</string>
+    <string name="voice_recorder_error">Unable to record audio on this device</string>
+    <string name="cd_pause_recording">Pause recording</string>
+    <string name="cd_resume_recording">Resume recording</string>
+    <string name="voice_note_default_title">Voice Note</string>
+    <string name="voice_note_saved_content">Voice recording saved locally (%1$d sec).\nFile: files/audio/%2$s</string>
+    <string name="voice_player_title">Voice recording</string>
+    <string name="cd_play_audio">Play audio</string>
+    <string name="cd_pause_audio">Pause audio</string>
+    <string name="cd_delete_note">Delete note</string>
+    <string name="delete_note_title">Delete note?</string>
+    <string name="delete_note_message">This note and its local audio recording will be permanently deleted.</string>
+    <string name="delete_note_confirm">Delete</string>
+    <string name="note_deleted_message">Note deleted</string>
 </resources>
